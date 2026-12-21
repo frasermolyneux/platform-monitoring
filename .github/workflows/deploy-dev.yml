@@ -2,11 +2,26 @@ name: Deploy Dev
 
 on:
   workflow_dispatch:
+  pull_request:
+    types: [labeled]
 
 permissions: {}
 
 jobs:
+  # Keep label deliveries out of the source workflow's required check suite.
+  deploy-dev-label:
+    if: >-
+      github.event_name == 'pull_request' && github.event.action == 'labeled' &&
+      github.event.label.name == 'deploy-dev' && github.event.pull_request.draft == false &&
+      contains(github.event.pull_request.labels.*.name, 'deploy-dev')
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/pr-verify.yml
+
   terraform-plan-and-apply-dev:
+    if: github.event_name == 'workflow_dispatch'
     permissions:
       contents: read
       id-token: write
@@ -41,6 +56,7 @@ jobs:
       subscriptions: ${{ steps.terraform-output.outputs.subscriptions }}
 
   terraform-subscriptions-plan-and-apply-dev:
+    if: github.event_name == 'workflow_dispatch'
     permissions:
       contents: read
       id-token: write

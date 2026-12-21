@@ -18,6 +18,9 @@ Key Vault uses RBAC and purge protection. Alert email and phone values are opera
 
 ## Validation and planning
 
+Follow the [PR plan controls](../README.md#pull-request-plans). Keep label runs
+separate from required source checks and never test with `deploy-dev` (it applies).
+
 Documentation and Copilot configuration changes require `git diff --check` and link review; they do not require a Terraform plan.
 
 Validate every affected Terraform root:
