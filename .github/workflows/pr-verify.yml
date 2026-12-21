@@ -12,8 +12,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  plan-dev:
-    name: ${{ github.event.action == 'labeled' && 'dev-plan-label-event' || 'terraform-plan-dev' }}
+  terraform-plan-dev-preview:
     permissions:
       contents: read
       id-token: write
@@ -110,3 +109,28 @@ jobs:
           AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
           AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+  dev-plan-result:
+    # Skipped jobs can publish the literal name expression. Only a real source
+    # result should ever publish the required check, including on deploy-dev PRs.
+    name: ${{ github.event.action == 'labeled' && 'dev-plan-label-event' || 'terraform-plan-dev' }}
+    if: >-
+      always() && github.event.pull_request.draft == false &&
+      contains(fromJSON('["opened","synchronize","reopened","ready_for_review"]'), github.event.action)
+    needs: [terraform-plan-dev-preview, terraform-plan-and-apply-dev, terraform-subscriptions-plan-and-apply-dev]
+    permissions: {}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the selected Dev path to succeed
+        env:
+          DEPLOY: ${{ contains(github.event.pull_request.labels.*.name, 'deploy-dev') }}
+          PREVIEW: ${{ needs.terraform-plan-dev-preview.result }}
+          CORE: ${{ needs.terraform-plan-and-apply-dev.result }}
+          SUBSCRIPTIONS: ${{ needs.terraform-subscriptions-plan-and-apply-dev.result }}
+        run: |
+          echo "deploy-dev=$DEPLOY preview=$PREVIEW core=$CORE subscriptions=$SUBSCRIPTIONS"
+          if [[ "$DEPLOY" == true ]]; then
+            [[ "$PREVIEW" == skipped && "$CORE" == success && "$SUBSCRIPTIONS" == success ]]
+          else
+            [[ "$PREVIEW" == success && "$CORE" == skipped && "$SUBSCRIPTIONS" == skipped ]]
+          fi

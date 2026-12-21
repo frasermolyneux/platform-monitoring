@@ -36,8 +36,9 @@ ready for review runs the Dev plan. Two labels change this behavior:
 
 Other label additions may show skipped workflows but do not repeat plans or
 deployments. Removing a label does not start or cancel work. Check the current
-head's source run, not a label run, for `terraform-plan-dev`. Missing, failed,
-cancelled or skipped checks are not successful plans.
+head's source run, not a label run, for `terraform-plan-dev`. This check requires
+a successful Dev preview or, with `deploy-dev`, successful core and subscription
+applies. Missing, failed, cancelled or skipped work on the selected path cannot pass.
 
 ## Contributing
 
