@@ -24,6 +24,21 @@ The shared stack also alerts on Linux root filesystems below the warning or
 critical free-space thresholds and on structured managed-database health events
 that report connection or binary-log pressure.
 
+## Pull request plans
+
+On non-draft pull requests, opening, pushing a new head, reopening or marking
+ready for review runs the Dev plan. Two labels change this behavior:
+
+| Label | When added and on subsequent source events while present |
+| --- | --- |
+| `deploy-dev` | Plan **and apply** Dev core and subscriptions instead of the plan-only job. |
+| `run-prd-plan` | Also plan Production core and subscriptions on same-repository PRs only, using the Production environment. Never applies Production. |
+
+Other label additions may show skipped workflows but do not repeat plans or
+deployments. Removing a label does not start or cancel work. Check the current
+head's source run, not a label run, for `terraform-plan-dev`. Missing, failed,
+cancelled or skipped checks are not successful plans.
+
 ## Contributing
 
 Please read the [contributing](CONTRIBUTING.md) guidance; this is a learning and development project.

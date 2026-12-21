@@ -7,7 +7,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: production-review-${{ github.event.pull_request.number }}
+  group: production-review-${{ github.event.pull_request.number }}-${{ github.event.action == 'labeled' && github.run_id || 'source' }}
   cancel-in-progress: false
 
 jobs:
@@ -15,7 +15,9 @@ jobs:
     if: >-
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      contains(github.event.pull_request.labels.*.name, 'run-prd-plan')
+      contains(github.event.pull_request.labels.*.name, 'run-prd-plan') &&
+      (contains(fromJSON('["opened","synchronize","reopened","ready_for_review"]'), github.event.action) ||
+       (github.event.action == 'labeled' && github.event.label.name == 'run-prd-plan'))
     permissions:
       contents: read
       id-token: write
@@ -24,6 +26,7 @@ jobs:
     concurrency:
       group: ${{ github.repository }}-prd-plan
       cancel-in-progress: false
+      queue: max
     outputs:
       subscriptions: ${{ steps.subscriptions.outputs.value }}
     env:
@@ -85,6 +88,7 @@ jobs:
     concurrency:
       group: ${{ github.repository }}-prd-plan-${{ matrix.subscription.subscription_id }}
       cancel-in-progress: false
+      queue: max
     env:
       ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
       ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}

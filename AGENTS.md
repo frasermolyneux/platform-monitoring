@@ -2,6 +2,8 @@
 
 This repository owns shared Azure Monitor infrastructure and subscription-level health alerts. It has two independent Terraform roots: `terraform/` for the shared monitoring stack and `terraform-sub/` for per-subscription alert wiring.
 
+Follow the shared [delivery workflow](https://github.com/frasermolyneux/.github/blob/main/docs/delivery-workflow.md).
+
 ## Key locations
 
 - `terraform/` - Log Analytics, Key Vault, action groups, workbooks, and shared outputs.
@@ -33,6 +35,9 @@ Run state-backed plans only for infrastructure-affecting changes, using matching
 
 ## Guardrails
 
+- Preserve the [PR plan controls](README.md#pull-request-plans). Label events must
+  not emit the required `terraform-plan-dev` check or displace pending source
+  runs. Never use `deploy-dev` to test triggers: it applies Terraform.
 - Process health policy and its shared producer helper are canonical in `contract/`.
   Synchronize mirrors with the contract utility and verify them with `--check`.
   Producers classify actual complete-inventory/job outcomes; status never owns

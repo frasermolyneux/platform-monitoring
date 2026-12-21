@@ -2,16 +2,18 @@ name: PR Verify
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
 
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # A label delivery must not replace a pending source run, even when all its jobs skip.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}-${{ github.event.action == 'labeled' && github.run_id || 'source' }}
+  cancel-in-progress: false
 
 jobs:
-  terraform-plan-dev:
+  plan-dev:
+    name: ${{ github.event.action == 'labeled' && 'dev-plan-label-event' || 'terraform-plan-dev' }}
     permissions:
       contents: read
       id-token: write
@@ -21,6 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     concurrency:
       group: ${{ github.repository }}-dev
+      queue: max
     env:
       AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
       AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
@@ -46,6 +49,7 @@ jobs:
     runs-on: ubuntu-latest
     concurrency:
       group: ${{ github.repository }}-dev
+      queue: max
     steps:
       - uses: frasermolyneux/actions/terraform-plan-and-apply@977ddbedf7f5c6e2fae98ff1d6ec6a9c7669d778 # terraform-plan-and-apply/v6.0.0
         with:
@@ -82,8 +86,12 @@ jobs:
     runs-on: ubuntu-latest
     needs: [terraform-plan-and-apply-dev]
     strategy:
+      fail-fast: false
       matrix:
         subscription: ${{ fromJSON(needs.terraform-plan-and-apply-dev.outputs.subscriptions) }}
+    concurrency:
+      group: ${{ github.repository }}-dev-${{ matrix.subscription.subscription_id }}
+      queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
