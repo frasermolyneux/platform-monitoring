@@ -34,6 +34,7 @@ ready for review runs the Dev plan. Two labels change this behavior:
 | `deploy-dev` | Plan **and apply** Dev core and subscriptions instead of the plan-only job. |
 | `run-prd-plan` | Also plan Production core and subscriptions on same-repository PRs only, using the Production environment. Never applies Production. |
 
+Deploy Dev handles label additions separately from PR Verify's source checks.
 Other label additions may show skipped workflows but do not repeat plans or
 deployments. Removing a label does not start or cancel work. Check the current
 head's source run, not a label run, for `terraform-plan-dev`. This check requires
