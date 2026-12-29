@@ -17,6 +17,12 @@ backup_expected_servers = [
   "ns5019527",
 ]
 
+os_updates_expected_servers = {
+  ns346663  = "/subscriptions/7760848c-794d-4a19-8cb2-52f71a21ac2b/resourcegroups/rg-platform-baremetal-prd-uksouth/providers/microsoft.hybridcompute/machines/ns346663"
+  ns5019527 = "/subscriptions/7760848c-794d-4a19-8cb2-52f71a21ac2b/resourcegroups/rg-platform-baremetal-prd-uksouth/providers/microsoft.hybridcompute/machines/ns5019527"
+  ns512615  = "/subscriptions/7760848c-794d-4a19-8cb2-52f71a21ac2b/resourcegroups/rg-platform-baremetal-prd-uksouth/providers/microsoft.hybridcompute/machines/ns512615"
+}
+
 tags = {
   Environment = "prd",
   Workload    = "platform-monitoring",

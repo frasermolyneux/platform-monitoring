@@ -1,14 +1,23 @@
 locals {
+  os_updates_expected_servers_kql = join(", ", [
+    for server, resource_id in var.os_updates_expected_servers :
+    "'${replace(lower(server), "'", "''")}', '${replace(lower(resource_id), "'", "''")}'"
+  ])
+
   workbook_templates = [for f in fileset("workbooks", "*.json") : {
     workbook_name = replace(f, ".json", "")
     data_json = jsondecode(replace(
       replace(
-        file("workbooks/${f}"),
-        "__FLEET_WORKSPACE_RESOURCE_ID__",
-        var.noncritical_log_analytics.enabled ? azurerm_log_analytics_workspace.noncritical[0].id : azurerm_log_analytics_workspace.law.id
+        replace(
+          file("workbooks/${f}"),
+          "__FLEET_WORKSPACE_RESOURCE_ID__",
+          var.noncritical_log_analytics.enabled ? azurerm_log_analytics_workspace.noncritical[0].id : azurerm_log_analytics_workspace.law.id
+        ),
+        "__BACKUP_EXPECTED_SERVERS_KQL__",
+        local.backup_expected_servers_kql
       ),
-      "__BACKUP_EXPECTED_SERVERS_KQL__",
-      local.backup_expected_servers_kql
+      "__OS_UPDATES_EXPECTED_SERVERS_KQL__",
+      local.os_updates_expected_servers_kql
     ))
   } if f != "baremetal-fleet-health.json" || var.noncritical_log_analytics.enabled]
 }

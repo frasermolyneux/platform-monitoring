@@ -31,6 +31,12 @@ variable "backup_expected_servers" {
   default     = []
 }
 
+variable "os_updates_expected_servers" {
+  description = "Expected OS update observation publishers keyed by server name, with their Azure Arc resource IDs"
+  type        = map(string)
+  default     = {}
+}
+
 variable "platform_workloads_state" {
   description = "Backend config for platform-workloads remote state (used to read workload resource groups/backends)"
   type = object({
