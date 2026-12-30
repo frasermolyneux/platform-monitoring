@@ -27,13 +27,17 @@ The production missing-observation alert reports an expected host with no valid
 v0 observation for three hours; host and transport health remain unknown, so
 check Arc heartbeat. Three hours and five minutes of permitted future clock skew
 are provisional engineering defaults. A later valid observation resolves the
-alert; replaying an old observation cannot. A `cached` result does not prove
-fresh metadata, successful updates, or security. There is no scan-failure or
-patch-run alert: failure cannot safely be retained through a prolonged telemetry
-outage by the log alert's bounded lookback alone. The Arc source ID and payload
-identity checks identify the reporting resource; they do not authenticate the
-local process. Log Analytics delays and alert evaluation failures can delay or
-prevent notification.
+alert; replaying an old observation cannot. A separate per-host alert reports
+when the latest valid cached APT scan observation is `failed`; it does not report
+patch-run failure. A later `cached` scan clears that condition, but `cached`
+does not prove fresh metadata, successful updates, or security. If observations
+stop, the scan-failure alert also resolves after its 48-hour lookback expires:
+that is not evidence of recovery. Check the missing-observation alert and a newer
+valid scan before treating the failure as recovered. Conflicting scan outcomes
+with the same observation timestamp remain failed until a later observation.
+The Arc source ID and payload identity checks identify the reporting resource;
+they do not authenticate the local process. Log Analytics delays and alert
+evaluation failures can delay or prevent notification.
 
 The workbook's KQL fixture tests use a read-only Log Analytics query with inline
 data, without emitting events. Set `OS_UPDATES_TEST_WORKSPACE_ID` and
