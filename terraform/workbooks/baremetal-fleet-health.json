@@ -333,6 +333,36 @@
     {
       "type": 1,
       "content": {
+        "json": "## OS update observations (provisional)\nThese are unverified v0 reports, not update or observer health. Security, Ubuntu priority, pending age and run outcomes are Unknown. Cached APT candidate counts are not security-update counts. Timestamps can be delayed, incorrect or replayed; a record does not prove current collection. Missing records mean only that none matched in the last 30 days.",
+        "style": "info"
+      },
+      "name": "osUpdateObservationsTitle"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let ExpectedServers = datatable(Server:string, SourceId:string) [__OS_UPDATES_EXPECTED_SERVERS_KQL__];\nlet LatestEvents = Syslog\n    | where TimeGenerated > ago(30d)\n    | where Facility == 'local0' and ProcessName == 'platform-os-updates'\n    | extend SourceId=tolower(_ResourceId)\n    | summarize arg_max(TimeGenerated, Computer, SyslogMessage) by SourceId;\nExpectedServers\n| join kind=leftouter LatestEvents on SourceId\n| extend Event=parse_json(SyslogMessage)\n| extend ObservedAt=todatetime(Event.observed_at), ScanStarted=todatetime(Event.scan.started_at), CandidateCount=toint(Event.scan.cached_candidate_count)\n| extend Valid=coalesce(gettype(Event) == 'dictionary' and gettype(Event.scan) == 'dictionary' and gettype(Event.weekly) == 'dictionary' and tostring(Event.schema) == 'platform-os-updates-observation-v0' and tolower(tostring(Event.host)) == Server and tolower(Computer) == Server and isnotnull(ObservedAt) and ObservedAt <= now() and isnotempty(tostring(Event.epoch)) and tolong(Event.sequence) >= 1, false)\n| extend Observation=case(isnull(TimeGenerated), 'No matching record in 30 days', not(Valid), 'Invalid or unrecognized record', 'Unverified v0 record')\n| project Server, Observation, EventTime=TimeGenerated, ObservedAt=iff(Valid, ObservedAt, datetime(null)), ScanStarted=iff(Valid, ScanStarted, datetime(null)), CachedCandidates=iff(Valid and isnotnull(CandidateCount) and CandidateCount >= 0, tostring(CandidateCount), 'Unknown'), RebootMarker=iff(Valid and gettype(Event.reboot_required) == 'bool', tostring(Event.reboot_required), 'Unknown'), WeeklyRolloutHeld=iff(Valid and gettype(Event.weekly.rollout_held) == 'bool', tostring(Event.weekly.rollout_held), 'Unknown'), WeeklyHoldReason=iff(Valid and isnotempty(tostring(Event.weekly.hold_reason)), tostring(Event.weekly.hold_reason), 'Unknown'), ConfiguredAutoReboot=iff(Valid and gettype(Event.weekly.configured_automatic_reboot) == 'bool', tostring(Event.weekly.configured_automatic_reboot), 'Unknown'), UpdateHealth='Unknown', SecurityAndPriority='Unknown', PendingAge='Unknown', RunOutcome='Unknown'\n| order by Server asc",
+        "size": 0,
+        "title": "Latest OS update observation by expected host",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "__FLEET_WORKSPACE_RESOURCE_ID__"
+        ],
+        "timeContext": {
+          "durationMs": 2592000000
+        },
+        "visualization": "table",
+        "gridSettings": {
+          "filter": true
+        }
+      },
+      "name": "osUpdateObservations"
+    },
+    {
+      "type": 1,
+      "content": {
         "json": "## Backup health",
         "style": "info"
       },

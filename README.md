@@ -20,6 +20,16 @@ This repository contains Terraform configurations that build a shared Azure Moni
 
 The Terraform-managed production workbooks include a bare-metal fleet health information radiator. It combines Azure Arc connection state, recent Heartbeat telemetry, Ansible pull status and errors, backup results, unresolved alerts, and historical Resource Health signals. Configuration reconciliation is marked failed, stale, or missing when the structured server telemetry does not demonstrate a recent successful pull. Alert rows open the Azure Monitor alert details blade so operators can inspect, acknowledge, or close incidents after confirming that current health evidence is green. Viewers require read access to both the platform-management subscription and the subscription containing the noncritical Log Analytics workspace. Servers expected to publish backup-health telemetry are declared through `backup_expected_servers`; this keeps missing telemetry in an alerting state instead of treating silence as recovery.
 
+The fleet workbook also shows provisional v0 OS-update observations for the Arc
+resources in `os_updates_expected_servers`. These unverified reports do not prove
+observer or update health, security priority, backlog age, or run success, and no
+OS-update alert is enabled by this view.
+
+The workbook's KQL fixture tests use a read-only Log Analytics query with inline
+data, without emitting events. Set `OS_UPDATES_TEST_WORKSPACE_ID` and
+`OS_UPDATES_TEST_SUBSCRIPTION_ID` before running
+`python -m unittest scripts.test_os_update_observations`.
+
 The shared stack also alerts on Linux root filesystems below the warning or
 critical free-space thresholds and on structured managed-database health events
 that report connection or binary-log pressure.
