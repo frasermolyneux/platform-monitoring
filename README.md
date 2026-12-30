@@ -22,13 +22,23 @@ The Terraform-managed production workbooks include a bare-metal fleet health inf
 
 The fleet workbook also shows provisional v0 OS-update observations for the Arc
 resources in `os_updates_expected_servers`. These unverified reports do not prove
-observer or update health, security priority, backlog age, or run success, and no
-OS-update alert is enabled by this view.
+observer or update health, security priority, backlog age, or run success.
+The production missing-observation alert reports an expected host with no valid
+v0 observation for three hours; host and transport health remain unknown, so
+check Arc heartbeat. Three hours and five minutes of permitted future clock skew
+are provisional engineering defaults. A later valid observation resolves the
+alert; replaying an old observation cannot. A `cached` result does not prove
+fresh metadata, successful updates, or security. There is no scan-failure or
+patch-run alert: failure cannot safely be retained through a prolonged telemetry
+outage by the log alert's bounded lookback alone. The Arc source ID and payload
+identity checks identify the reporting resource; they do not authenticate the
+local process. Log Analytics delays and alert evaluation failures can delay or
+prevent notification.
 
 The workbook's KQL fixture tests use a read-only Log Analytics query with inline
 data, without emitting events. Set `OS_UPDATES_TEST_WORKSPACE_ID` and
 `OS_UPDATES_TEST_SUBSCRIPTION_ID` before running
-`python -m unittest scripts.test_os_update_observations`.
+`python -m unittest scripts.test_os_update_observations scripts.test_os_update_alerts`.
 
 The shared stack also alerts on Linux root filesystems below the warning or
 critical free-space thresholds and on structured managed-database health events
