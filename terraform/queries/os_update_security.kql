@@ -1,5 +1,5 @@
 let ExpectedServers = datatable(Server:string, SourceId:string) [__OS_UPDATES_EXPECTED_SERVERS_KQL__];
-let GroupedEvents = materialize(Syslog
+let RawEvents = materialize(Syslog
     | where TimeGenerated >= ago(48h)
     | where Facility == "local0" and ProcessName == "platform-os-updates-security"
     | extend SourceId=tolower(_ResourceId), Event=parse_json(SyslogMessage)
@@ -24,8 +24,12 @@ let GroupedEvents = materialize(Syslog
               and ((isnull(Event.pending_26h_count) and Pending > 0) or (gettype(Event.pending_26h_count) == "long" and Aged >= 0 and Aged <= Pending))
               and EsmSources in ("visible", "not_visible")
               and (EsmSources == "visible" or EsmPending == 0)
-              and isnotnull(MetadataAt) and MetadataAt <= ObservedAt and MetadataAt >= ObservedAt - 48h)), false)
-    | summarize arg_max(TimeGenerated, *), Variants=make_set(hash_sha256(SyslogMessage), 2) by Server, EventKey);
+              and isnotnull(MetadataAt) and MetadataAt <= ObservedAt and MetadataAt >= ObservedAt - 48h)), false));
+let GroupedEvents = materialize(RawEvents
+    | summarize arg_max(ObservedAt, *), Variants=make_set(hash_sha256(SyslogMessage), 2) by Server, EventKey);
+let ConflictingEpochs = materialize(GroupedEvents
+    | where IdentityValid and array_length(Variants) > 1
+    | summarize Conflict=count() by Server, Epoch);
 let EventTimeCounts = GroupedEvents | summarize TimeTies=count() by Server, EventAt;
 let Events = materialize(GroupedEvents
     | join kind=inner EventTimeCounts on Server, EventAt
@@ -41,10 +45,10 @@ let Latest = Events
               LatestIdentityValid=IdentityValid, LatestValid=Valid and LatestTies == 1,
               LatestStatus=Status, LatestPending=Pending, LatestAged=Aged, LatestEsmSources=EsmSources;
 let MaxSequences = Events | where IdentityValid | summarize MaxSequence=max(Sequence) by Server, Epoch;
-let BadSequences = materialize(Events
+let BadSequences = materialize(RawEvents
     | where IdentityValid and TimestampValid
     | project Server, Epoch, EarlierAt=ObservedAt, EarlierSequence=Sequence
-    | join kind=inner (Events
+    | join kind=inner (RawEvents
         | where IdentityValid and TimestampValid
         | project Server, Epoch, LaterAt=ObservedAt, LaterSequence=Sequence) on Server, Epoch
     | where EarlierAt < LaterAt and EarlierSequence >= LaterSequence
@@ -52,20 +56,23 @@ let BadSequences = materialize(Events
 let ValidFreshness = Events
     | where Valid
     | join kind=leftanti (BadSequences | project Server, Epoch) on Server, Epoch
+    | join kind=leftanti (ConflictingEpochs | project Server, Epoch) on Server, Epoch
     | summarize LastValid=max(ObservedAt) by Server;
 let Positives = Events
     | where Valid and Status == "partial" and Aged > 0
+    | join kind=leftanti (ConflictingEpochs | project Server, Epoch) on Server, Epoch
     | summarize arg_max(ObservedAt, *) by Server
     | project Server, PositiveAt=ObservedAt, PositiveEpoch=Epoch, PositiveSequence=Sequence,
               PositiveEsmSources=EsmSources;
 let EpochChanges = Positives
-    | join kind=inner (Events
-        | where IdentityValid and TimestampValid
-        | project Server, LaterEpoch=Epoch, LaterAt=ObservedAt) on Server
-    | where LaterAt > PositiveAt and LaterEpoch != PositiveEpoch
+    | join kind=inner (RawEvents
+        | where IdentityValid
+        | project Server, LaterEpoch=Epoch, LaterAt=ObservedAt, TimestampValid) on Server
+    | where LaterEpoch != PositiveEpoch and (not(TimestampValid) or LaterAt > PositiveAt)
     | summarize EpochChanged=count() by Server;
 let ScopedZeros = Events
     | where Valid and Status == "partial" and Pending == 0
+    | join kind=leftanti (ConflictingEpochs | project Server, Epoch) on Server, Epoch
     | summarize arg_max(ObservedAt, *) by Server, Epoch, EsmSources
     | project Server, PositiveEpoch=Epoch, PositiveEsmSources=EsmSources,
               ZeroAt=ObservedAt, ZeroSequence=Sequence;
@@ -77,8 +84,9 @@ ExpectedServers
 | join kind=leftouter ScopedZeros on Server, PositiveEpoch, PositiveEsmSources
 | join kind=leftouter (MaxSequences | project Server, LatestEpoch=Epoch, MaxSequence) on Server, LatestEpoch
 | join kind=leftouter (BadSequences | project Server, LatestEpoch=Epoch, LatestBadSequence=BadSequence) on Server, LatestEpoch
+| join kind=leftouter (ConflictingEpochs | project Server, LatestEpoch=Epoch, LatestConflict=Conflict) on Server, LatestEpoch
 | join kind=leftouter (BadSequences | project Server, PositiveEpoch=Epoch, PositiveBadSequence=BadSequence) on Server, PositiveEpoch
-| extend Ordered=coalesce(LatestIdentityValid and LatestSequence == MaxSequence and isnull(LatestBadSequence), false)
+| extend Ordered=coalesce(LatestIdentityValid and LatestSequence == MaxSequence and isnull(LatestBadSequence) and isnull(LatestConflict), false)
 | extend ScopedZero=coalesce(ZeroAt > PositiveAt and ZeroSequence > PositiveSequence and isnull(PositiveBadSequence), false)
 | extend AgeSignal=coalesce(isnotnull(PositiveAt) and PositiveAt > ago(3h) and not(ScopedZero)
     and isnull(EpochChanged) and isnull(PositiveBadSequence)

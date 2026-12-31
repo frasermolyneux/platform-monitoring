@@ -65,9 +65,11 @@ require durable alert state. A newer valid zero with the same epoch and ESM
 visibility means only one sample found no pending packages. The alert can also
 resolve on expiry, missing or invalid observations, or a reset; closure is
 never proof of remediation. The independent stream alert reports missing valid
-observations, not update health. Source timestamps, delivery gaps and the
-48-hour query limit can hide findings; Arc identity does not authenticate the
-local process.
+observations, not update health. Conflicting replays make their epoch unknown
+until the conflict leaves the 48-hour lookback or a new epoch is observed;
+fresh observations in that epoch do not clear the freshness alert. Source
+timestamps, delivery gaps and the 48-hour query limit can hide findings; Arc
+identity does not authenticate the local process.
 
 The workbook's KQL fixture tests use a read-only Log Analytics query with inline
 data, without emitting events. Set `OS_UPDATES_TEST_WORKSPACE_ID` and

@@ -87,6 +87,26 @@ class SecurityObservationTests(unittest.TestCase):
                 row("conflict", event("conflict")),
                 row("conflict", event("conflict", pending_26h_count=0)),
             ],
+            "conflict_replay_old": [
+                row("conflict_replay_old", event("conflict_replay_old", 65), 65),
+                row("conflict_replay_old", unknown("conflict_replay_old", 125), 1),
+                row("conflict_replay_old", unknown("conflict_replay_old", 5), 2),
+            ],
+            "conflict_replay_new": [
+                row("conflict_replay_new", event("conflict_replay_new", 65), 65),
+                row("conflict_replay_new", unknown("conflict_replay_new", 125), 2),
+                row("conflict_replay_new", unknown("conflict_replay_new", 5), 1),
+            ],
+            "new_epoch_conflict_old": [
+                row("new_epoch_conflict_old", event("new_epoch_conflict_old", 65), 65),
+                row("new_epoch_conflict_old", unknown("new_epoch_conflict_old", 125, epoch="b" * 32), 1),
+                row("new_epoch_conflict_old", unknown("new_epoch_conflict_old", 5, epoch="b" * 32), 2),
+            ],
+            "new_epoch_conflict_new": [
+                row("new_epoch_conflict_new", event("new_epoch_conflict_new", 65), 65),
+                row("new_epoch_conflict_new", unknown("new_epoch_conflict_new", 125, epoch="b" * 32), 2),
+                row("new_epoch_conflict_new", unknown("new_epoch_conflict_new", 5, epoch="b" * 32), 1),
+            ],
             "duplicate": [row("duplicate", event("duplicate"))] * 2,
             "replay": [
                 row("replay", event("replay", 65), 65),
@@ -210,6 +230,7 @@ class SecurityObservationTests(unittest.TestCase):
         expected = {
             "positive", "unknown", "zero", "zero_then_unknown", "zero_esm_change", "age_zero", "duplicate", "replay",
             "late_old_zero", "epoch_reset", "epoch_then_invalid", "stale_unknown", "invalid_after", "tie_replay_low", "tie_replay_high",
+            "new_epoch_conflict_old", "new_epoch_conflict_new",
             "unknown_only",
         }
         self.assertEqual({host for host, row in self.results.items() if row["StreamFresh"] == "True"}, expected)
@@ -219,11 +240,14 @@ class SecurityObservationTests(unittest.TestCase):
             self.assertNotEqual(self.results[host]["CurrentObservation"], "Partial")
 
     def test_identity_resets_and_conflicts_are_unknown(self):
-        for host in ("conflict", "epoch_reset", "epoch_then_invalid", "sequence_reset", "sequence_then_invalid", "sequence_corruption", "tied"):
+        for host in ("conflict", "conflict_replay_old", "conflict_replay_new", "new_epoch_conflict_old", "new_epoch_conflict_new", "epoch_reset", "epoch_then_invalid", "sequence_reset", "sequence_then_invalid", "sequence_corruption", "tied"):
             self.assertEqual(self.results[host]["AgeSignal"], "False")
         for host in ("conflict", "sequence_reset", "sequence_corruption", "tied"):
             self.assertNotEqual(self.results[host]["CurrentObservation"], "Partial")
         self.assertNotEqual(self.results["sequence_corruption"]["SignalState"], "Scoped zero; not recovery")
+        for field in ("AgeSignal", "StreamFresh", "CurrentObservation"):
+            self.assertEqual(self.results["conflict_replay_old"][field], self.results["conflict_replay_new"][field])
+            self.assertEqual(self.results["new_epoch_conflict_old"][field], self.results["new_epoch_conflict_new"][field])
 
 
 if __name__ == "__main__":
