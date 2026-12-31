@@ -63,7 +63,7 @@ let UnknownRuns = Events
     | where Valid
     | join kind=leftanti (BadSequences | project Server, Epoch) on Server, Epoch
     | join kind=leftanti (ConflictingEpochs | project Server, Epoch) on Server, Epoch
-    | sort by Server asc, Epoch asc, ObservedAt asc
+    | sort by Server asc, ObservedAt asc
     | serialize
     | extend Restart=Server != prev(Server) or Epoch != prev(Epoch)
         or ObservedAt - prev(ObservedAt) > 3h or Status == "partial"
