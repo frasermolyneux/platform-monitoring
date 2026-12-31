@@ -184,6 +184,12 @@ class SecurityObservationTests(unittest.TestCase):
             "wrongsource": [row("wrongsource", event("wrongsource"), source="another-host")],
             "wrongcomputer": [row("wrongcomputer", event("wrongcomputer"), computer="another-host")],
             "unknown_only": [row("unknown_only", unknown("unknown_only"))],
+            "unknown_bad_metadata": [
+                row("unknown_bad_metadata", unknown("unknown_bad_metadata", metadata_updated_at="invalid"))
+            ],
+            "unknown_future_metadata": [
+                row("unknown_future_metadata", unknown("unknown_future_metadata", metadata_updated_at=timestamp(now + timedelta(hours=1))))
+            ],
             "missing": [],
         }
         hosts = tuple(rows)
@@ -244,12 +250,13 @@ class SecurityObservationTests(unittest.TestCase):
             "late_old_zero", "epoch_reset", "epoch_then_invalid", "stale_unknown", "invalid_after", "tie_replay_low", "tie_replay_high",
             "invalid_replay_old_first", "invalid_replay_new_first",
             "new_epoch_conflict_old", "new_epoch_conflict_new",
-            "unknown_only",
+            "unknown_only", "unknown_future_metadata",
         }
         self.assertEqual({host for host, row in self.results.items() if row["StreamFresh"] == "True"}, expected)
         self.assertEqual(self.results["missing"]["CurrentObservation"], "Missing")
         self.assertEqual(self.results["unknown_only"]["CurrentObservation"], "Unknown")
-        for host in ("conflict", "future", "invalid_counts", "string_count", "old_metadata", "spoof"):
+        self.assertEqual(self.results["unknown_future_metadata"]["CurrentObservation"], "Unknown")
+        for host in ("conflict", "future", "invalid_counts", "string_count", "old_metadata", "spoof", "unknown_bad_metadata"):
             self.assertNotEqual(self.results[host]["CurrentObservation"], "Partial")
 
     def test_identity_resets_and_conflicts_are_unknown(self):

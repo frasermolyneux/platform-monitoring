@@ -18,7 +18,8 @@ let RawEvents = materialize(Syslog
         and tolower(tostring(Event.host)) == Server
         and IdentityValid and TimestampValid and tostring(Event.severity) == "unknown"
         and ((Status == "unknown" and isnull(Event.pending_count) and isnull(Event.pending_26h_count)
-              and isnull(Event.esm_pending_count) and EsmSources == "unknown")
+              and isnull(Event.esm_pending_count) and EsmSources == "unknown"
+              and (isnull(Event.metadata_updated_at) or isnotnull(MetadataAt)))
           or (Status == "partial" and gettype(Event.pending_count) == "long" and Pending >= 0
               and gettype(Event.esm_pending_count) == "long" and EsmPending >= 0 and EsmPending <= Pending
               and ((isnull(Event.pending_26h_count) and Pending > 0) or (gettype(Event.pending_26h_count) == "long" and Aged >= 0 and Aged <= Pending))
