@@ -26,7 +26,7 @@ let RawEvents = materialize(Syslog
               and (EsmSources == "visible" or EsmPending == 0)
               and isnotnull(MetadataAt) and MetadataAt <= ObservedAt and MetadataAt >= ObservedAt - 48h)), false));
 let GroupedEvents = materialize(RawEvents
-    | summarize arg_max(ObservedAt, *), Variants=make_set(hash_sha256(SyslogMessage), 2) by Server, EventKey);
+    | summarize arg_max(EventAt, *), Variants=make_set(hash_sha256(SyslogMessage), 2) by Server, EventKey);
 let ConflictingEpochs = materialize(GroupedEvents
     | where IdentityValid and array_length(Variants) > 1
     | summarize Conflict=count() by Server, Epoch);

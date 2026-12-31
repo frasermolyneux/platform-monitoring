@@ -156,6 +156,16 @@ class SecurityObservationTests(unittest.TestCase):
                 row("invalid_after", event("invalid_after", 65), 65),
                 row("invalid_after", "{broken", 1),
             ],
+            "invalid_replay_old_first": [
+                row("invalid_replay_old_first", "{broken", 65),
+                row("invalid_replay_old_first", event("invalid_replay_old_first"), 5),
+                row("invalid_replay_old_first", "{broken", 1),
+            ],
+            "invalid_replay_new_first": [
+                row("invalid_replay_new_first", "{broken", 1),
+                row("invalid_replay_new_first", event("invalid_replay_new_first"), 5),
+                row("invalid_replay_new_first", "{broken", 65),
+            ],
             "tied": [
                 row("tied", event("tied", sequence=1)),
                 row("tied", event("tied", sequence=2, **zero)),
@@ -217,10 +227,12 @@ class SecurityObservationTests(unittest.TestCase):
             )
 
     def test_partial_positives_and_unknown_are_bounded(self):
-        expected = {"positive", "unknown", "zero_esm_change", "age_zero", "duplicate", "replay", "late_old_zero", "invalid_after", "tie_replay_low", "tie_replay_high"}
+        expected = {"positive", "unknown", "zero_esm_change", "age_zero", "duplicate", "replay", "late_old_zero", "invalid_after", "invalid_replay_old_first", "invalid_replay_new_first", "tie_replay_low", "tie_replay_high"}
         self.assertEqual({host for host, row in self.results.items() if row["AgeSignal"] == "True"}, expected)
         self.assertEqual(self.results["unknown"]["CurrentObservation"], "Unknown")
         for host in ("tie_replay_low", "tie_replay_high"):
+            self.assertEqual(self.results[host]["CurrentObservation"], "Unknown or conflicting")
+        for host in ("invalid_replay_old_first", "invalid_replay_new_first"):
             self.assertEqual(self.results[host]["CurrentObservation"], "Unknown or conflicting")
         self.assertEqual(self.results["zero"]["SignalState"], "Scoped zero; not recovery")
         self.assertEqual(self.results["stale_unknown"]["SignalState"], "Positive expired; unknown")
@@ -230,6 +242,7 @@ class SecurityObservationTests(unittest.TestCase):
         expected = {
             "positive", "unknown", "zero", "zero_then_unknown", "zero_esm_change", "age_zero", "duplicate", "replay",
             "late_old_zero", "epoch_reset", "epoch_then_invalid", "stale_unknown", "invalid_after", "tie_replay_low", "tie_replay_high",
+            "invalid_replay_old_first", "invalid_replay_new_first",
             "new_epoch_conflict_old", "new_epoch_conflict_new",
             "unknown_only",
         }
