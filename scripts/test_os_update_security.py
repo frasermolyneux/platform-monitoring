@@ -140,6 +140,16 @@ class SecurityObservationTests(unittest.TestCase):
                 row("tied", event("tied", sequence=1)),
                 row("tied", event("tied", sequence=2, **zero)),
             ],
+            "tie_replay_low": [
+                row("tie_replay_low", event("tie_replay_low", 65), 65),
+                row("tie_replay_low", unknown("tie_replay_low", sequence=2), 1),
+                row("tie_replay_low", unknown("tie_replay_low", sequence=3), 2),
+            ],
+            "tie_replay_high": [
+                row("tie_replay_high", event("tie_replay_high", 65), 65),
+                row("tie_replay_high", unknown("tie_replay_high", sequence=2), 2),
+                row("tie_replay_high", unknown("tie_replay_high", sequence=3), 1),
+            ],
             "spoof": [row("spoof", event("another-host"))],
             "wrongsource": [row("wrongsource", event("wrongsource"), source="another-host")],
             "wrongcomputer": [row("wrongcomputer", event("wrongcomputer"), computer="another-host")],
@@ -187,9 +197,11 @@ class SecurityObservationTests(unittest.TestCase):
             )
 
     def test_partial_positives_and_unknown_are_bounded(self):
-        expected = {"positive", "unknown", "zero_esm_change", "age_zero", "duplicate", "replay", "late_old_zero", "invalid_after"}
+        expected = {"positive", "unknown", "zero_esm_change", "age_zero", "duplicate", "replay", "late_old_zero", "invalid_after", "tie_replay_low", "tie_replay_high"}
         self.assertEqual({host for host, row in self.results.items() if row["AgeSignal"] == "True"}, expected)
         self.assertEqual(self.results["unknown"]["CurrentObservation"], "Unknown")
+        for host in ("tie_replay_low", "tie_replay_high"):
+            self.assertEqual(self.results[host]["CurrentObservation"], "Unknown or conflicting")
         self.assertEqual(self.results["zero"]["SignalState"], "Scoped zero; not recovery")
         self.assertEqual(self.results["stale_unknown"]["SignalState"], "Positive expired; unknown")
         self.assertEqual(self.results["expired"]["SignalState"], "Positive expired; unknown")
@@ -197,7 +209,7 @@ class SecurityObservationTests(unittest.TestCase):
     def test_freshness_is_independent_of_positive_and_basic_stream(self):
         expected = {
             "positive", "unknown", "zero", "zero_then_unknown", "zero_esm_change", "age_zero", "duplicate", "replay",
-            "late_old_zero", "epoch_reset", "epoch_then_invalid", "stale_unknown", "invalid_after",
+            "late_old_zero", "epoch_reset", "epoch_then_invalid", "stale_unknown", "invalid_after", "tie_replay_low", "tie_replay_high",
             "unknown_only",
         }
         self.assertEqual({host for host, row in self.results.items() if row["StreamFresh"] == "True"}, expected)

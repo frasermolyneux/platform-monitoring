@@ -34,8 +34,10 @@ let LatestTime = Events | summarize LatestAt=max(EventAt) by Server;
 let Latest = Events
     | join kind=inner LatestTime on Server
     | where EventAt == LatestAt
-    | summarize arg_max(TimeGenerated, *), LatestTies=count() by Server
-    | project Server, LatestAt, LatestTies, LatestObserved=ObservedAt, LatestEpoch=Epoch, LatestSequence=Sequence,
+    | summarize arg_max(Sequence, *), LatestTies=count(), LatestIdentities=countif(IdentityValid),
+                LatestEpochs=make_set(Epoch, 2) by Server
+    | project Server, LatestAt, LatestTies, LatestIdentities, LatestEpochs,
+              LatestObserved=ObservedAt, LatestEpoch=Epoch, LatestSequence=Sequence,
               LatestIdentityValid=IdentityValid, LatestValid=Valid and LatestTies == 1,
               LatestStatus=Status, LatestPending=Pending, LatestAged=Aged, LatestEsmSources=EsmSources;
 let MaxSequences = Events | where IdentityValid | summarize MaxSequence=max(Sequence) by Server, Epoch;
@@ -81,6 +83,7 @@ ExpectedServers
 | extend AgeSignal=coalesce(isnotnull(PositiveAt) and PositiveAt > ago(3h) and not(ScopedZero)
     and isnull(EpochChanged) and isnull(PositiveBadSequence)
     and (LatestTies == 1 or PositiveAt < LatestAt)
+    and (LatestTies == 1 or (LatestIdentities == LatestTies and array_length(LatestEpochs) == 1))
     and (not(LatestIdentityValid) or (LatestEpoch == PositiveEpoch and Ordered)), false)
 | extend StreamFresh=coalesce(LastValid > ago(3h), false)
 | extend CurrentObservation=case(isnull(LatestAt), "Missing",
