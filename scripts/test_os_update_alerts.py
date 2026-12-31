@@ -231,5 +231,125 @@ class OsUpdateScanFailureAlertTests(unittest.TestCase):
         self.assertNotIn("recovered", self.failed)
 
 
+@unittest.skipUnless(WORKSPACE and SUBSCRIPTION, "A read-only Log Analytics workspace is required")
+class OsUpdateReportedRunFailureTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        source = (Path(__file__).resolve().parents[1] / "terraform" / "os_update_alerts.tf").read_text(
+            encoding="utf-8"
+        )
+        query = re.findall(r"query = <<-KQL\n(.*?)\n\s*KQL", source, re.DOTALL)[2]
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+
+        def timestamp(value):
+            return value.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        def payload(host, callback=None, **changes):
+            event = {
+                "schema": "platform-os-updates-run-v0",
+                "host": host,
+                "event_id": "12345678-1234-4234-8234-123456789abc",
+                "callback_at": timestamp(callback or now - timedelta(minutes=5)),
+                "plugin_api_version": "1.0",
+                "success": False,
+                "invocation_id": None,
+                "unit": None,
+                "mode": "install",
+            }
+            event.update(changes)
+            return json.dumps(event, separators=(",", ":"))
+
+        def row(host, message, ingested=None, generated=None, source_id=None, computer=None):
+            encoded = base64.b64encode(message.encode()).decode()
+            return (
+                f"datetime({timestamp(generated or now - timedelta(minutes=5))}),"
+                f"datetime({timestamp(ingested or now - timedelta(minutes=2))}),"
+                f"'local0','platform-os-updates-run','/test/{source_id or host}',"
+                f"'{computer or host}','{encoded}'"
+            )
+
+        rows = {
+            "install": [row("install", payload("install"))],
+            "download": [row("download", payload(
+                "download", mode="download_only", unit="apt-daily-upgrade.service",
+                invocation_id="0123456789abcdef0123456789abcdef",
+            ))],
+            "unknown": [row("unknown", payload("unknown", mode="unknown", plugin_api_version="2.0"))],
+            "multiple": [
+                row("multiple", payload("multiple")),
+                row("multiple", payload("multiple")),
+                row("multiple", payload("multiple", mode="download_only")),
+                row("multiple", payload("multiple", success=True)),
+            ],
+            "late": [row("late", payload("late", callback=now - timedelta(hours=4)), generated=now - timedelta(hours=4))],
+            "near_age": [row(
+                "near_age", payload("near_age", callback=now - timedelta(hours=23, minutes=50)),
+                generated=now - timedelta(hours=23, minutes=50),
+            )],
+            "near_ingestion": [row(
+                "near_ingestion", payload("near_ingestion"),
+                ingested=now - timedelta(minutes=14),
+            )],
+            "expired": [row("expired", payload("expired", callback=now - timedelta(hours=25)))],
+            "old_ingestion": [row("old_ingestion", payload("old_ingestion"), ingested=now - timedelta(minutes=16))],
+            "future": [row("future", payload("future", callback=now + timedelta(minutes=6)))],
+            "spoof": [row("spoof", payload("other"))],
+            "wrongsource": [row("wrongsource", payload("wrongsource"), source_id="other")],
+            "wrongcomputer": [row("wrongcomputer", payload("wrongcomputer"), computer="other")],
+            "success": [row("success", payload("success", success=True))],
+            "string_success": [row("string_success", payload("string_success", success="false"))],
+            "bad_id": [row("bad_id", payload("bad_id", event_id="not-a-uuid"))],
+            "bad_invocation": [row("bad_invocation", payload("bad_invocation", invocation_id="invalid"))],
+            "bad_unit": [row("bad_unit", payload("bad_unit", unit="other.service"))],
+            "bad_mode": [row("bad_mode", payload("bad_mode", mode="other"))],
+            "bad_schema": [row("bad_schema", payload("bad_schema", schema="platform-os-updates-run-v1"))],
+            "malformed": [row("malformed", "{broken")],
+        }
+        hosts = tuple(rows)
+        inventory = ", ".join(f"'{host}', '/test/{host}'" for host in hosts)
+        table = (
+            "datatable(TimeGenerated:datetime,FixtureIngestedAt:datetime,Facility:string,"
+            "ProcessName:string,_ResourceId:string,Computer:string,Raw:string)"
+        )
+        query = query.replace("${local.os_updates_expected_servers_kql}", inventory)
+        query = query.replace("IngestedAt=ingestion_time()", "IngestedAt=FixtureIngestedAt")
+        cls.matches = set()
+        for offset in range(0, len(hosts), 3):
+            batch = [entry for host in hosts[offset:offset + 3] for entry in rows[host]]
+            fixture = f"({table} [{', '.join(batch)}] | extend SyslogMessage=base64_decode_tostring(Raw))"
+            statement = query.replace("\n      Syslog\n", f"\n      {fixture}\n")
+            result = subprocess.run(
+                [
+                    shutil.which("az") or "az",
+                    "monitor", "log-analytics", "query",
+                    "--subscription", SUBSCRIPTION,
+                    "--workspace", WORKSPACE,
+                    "--analytics-query", statement.replace("\n", " "),
+                    "-o", "json",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            if result.returncode:
+                raise RuntimeError(result.stderr)
+            cls.matches.update((item["Server"], item["Mode"]) for item in json.loads(result.stdout))
+
+    def test_only_valid_recent_failures_alert_by_host_and_mode(self):
+        self.assertEqual(
+            self.matches,
+            {
+                ("install", "install"),
+                ("download", "download_only"),
+                ("unknown", "unknown"),
+                ("multiple", "install"),
+                ("multiple", "download_only"),
+                ("late", "install"),
+                ("near_age", "install"),
+                ("near_ingestion", "install"),
+            },
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
