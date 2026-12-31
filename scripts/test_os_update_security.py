@@ -244,6 +244,26 @@ class SecurityObservationTests(unittest.TestCase):
                 unknown_series("unknown_interleaved_epoch", [185, 125, 5])
                 + [row("unknown_interleaved_epoch", event("unknown_interleaved_epoch", 65, 1, epoch="b" * 32), 65)]
             ),
+            "unknown_invalid_epoch_old": (
+                unknown_series("unknown_invalid_epoch_old", [185, 125, 65, 5])
+                + [row("unknown_invalid_epoch_old", event("unknown_invalid_epoch_old", 240, 1, epoch="b" * 32, observed_at=None), 240)]
+            ),
+            "unknown_invalid_epoch_recent": (
+                unknown_series("unknown_invalid_epoch_recent", [185, 125, 65, 5])
+                + [row("unknown_invalid_epoch_recent", event("unknown_invalid_epoch_recent", 1, 1, epoch="b" * 32, observed_at=None), 1)]
+            ),
+            "unknown_future_epoch_recent": (
+                unknown_series("unknown_future_epoch_recent", [185, 125, 65, 5])
+                + [row("unknown_future_epoch_recent", event("unknown_future_epoch_recent", -60, 1, epoch="b" * 32), 1)]
+            ),
+            "unknown_invalid_epoch_replayed": (
+                unknown_series("unknown_invalid_epoch_replayed", [185, 125, 65, 5])
+                + [row("unknown_invalid_epoch_replayed", event("unknown_invalid_epoch_replayed", 240, 1, epoch="b" * 32, observed_at=None), age) for age in (240, 1)]
+            ),
+            "unknown_expired_invalid_replay": (
+                unknown_series("unknown_expired_invalid_replay", [400, 340, 280, 220])
+                + [row("unknown_expired_invalid_replay", event("unknown_expired_invalid_replay", 240, 1, epoch="b" * 32, observed_at=None), 1)]
+            ),
             "unknown_conflict": (
                 unknown_series("unknown_conflict", [185, 125, 65, 5])
                 + [row("unknown_conflict", unknown("unknown_conflict", 65, 3, metadata_updated_at=None), 1)]
@@ -331,7 +351,8 @@ class SecurityObservationTests(unittest.TestCase):
             "unknown_spanning", "unknown_two_samples", "unknown_short", "unknown_gap",
             "unknown_partial_null", "unknown_partial_mid", "unknown_partial_latest",
             "unknown_replay_partial", "unknown_delayed_partial", "unknown_malformed_after",
-            "unknown_delayed_bridge", "unknown_epoch_reset", "unknown_interleaved_epoch",
+            "unknown_delayed_bridge", "unknown_epoch_reset", "unknown_interleaved_epoch", "unknown_invalid_epoch_old",
+            "unknown_invalid_epoch_recent", "unknown_future_epoch_recent", "unknown_invalid_epoch_replayed",
         }
         self.assertEqual({host for host, row in self.results.items() if row["StreamFresh"] == "True"}, expected)
         self.assertEqual(self.results["missing"]["CurrentObservation"], "Missing")
@@ -351,9 +372,13 @@ class SecurityObservationTests(unittest.TestCase):
             self.assertEqual(self.results["new_epoch_conflict_old"][field], self.results["new_epoch_conflict_new"][field])
 
     def test_persistent_unknown_uses_original_order_and_separate_freshness(self):
-        expected = {"unknown_spanning", "unknown_two_samples", "unknown_replay_partial", "unknown_delayed_bridge", "unknown_malformed_after"}
+        expected = {
+            "unknown_spanning", "unknown_two_samples", "unknown_replay_partial", "unknown_delayed_bridge",
+            "unknown_malformed_after", "unknown_invalid_epoch_old", "unknown_invalid_epoch_recent",
+            "unknown_future_epoch_recent", "unknown_invalid_epoch_replayed",
+        }
         self.assertEqual({host for host, row in self.results.items() if row["PersistentUnknown"] == "True"}, expected)
-        for host in ("unknown_stopped", "unknown_conflict", "unknown_replay_only", "missing"):
+        for host in ("unknown_stopped", "unknown_conflict", "unknown_replay_only", "unknown_expired_invalid_replay", "missing"):
             self.assertEqual(self.results[host]["StreamFresh"], "False")
             self.assertEqual(self.results[host]["PersistentUnknown"], "False")
         for host in ("unknown_partial_null", "unknown_partial_mid", "unknown_partial_latest", "unknown_delayed_partial", "unknown_interleaved_epoch"):
@@ -361,7 +386,7 @@ class SecurityObservationTests(unittest.TestCase):
             self.assertEqual(self.results[host]["PersistentUnknown"], "False")
         for host in expected:
             self.assertEqual(self.alerts[host], "ReportedUnknown")
-        for host in ("unknown_stopped", "unknown_conflict", "unknown_replay_only", "missing"):
+        for host in ("unknown_stopped", "unknown_conflict", "unknown_replay_only", "unknown_expired_invalid_replay", "missing"):
             self.assertEqual(self.alerts[host], "Missing")
         for host in ("unknown_partial_null", "unknown_partial_mid", "unknown_partial_latest", "unknown_delayed_partial", "unknown_interleaved_epoch"):
             self.assertNotIn(host, self.alerts)

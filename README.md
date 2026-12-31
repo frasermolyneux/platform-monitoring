@@ -71,9 +71,12 @@ no sample gap over three hours). This is sampled evidence, not proof of
 continuous unknown status; lost or delayed events and clock skew can change or
 delay the result. A partial sample with a null aged count ends the observed
 unknown run, not the age-collection period. Invalid or missing samples do not
-prove recovery. Stateful alert closure, including on a later partial, expiry or
-missing data, is not remediation. Conflicting replays make their epoch unknown
-until the conflict leaves the 48-hour lookback or a new epoch is observed;
+prove recovery. An unorderable record from another epoch does not by itself
+reset the valid unknown run, but may conceal a real epoch change; the signal
+reports only valid samples, not current state or uninterrupted failure.
+Stateful alert closure, including on a later partial, expiry or missing data, is
+not remediation. Conflicting replays make their epoch unknown until the
+conflict leaves the 48-hour lookback or a new epoch is observed;
 fresh observations in that epoch do not clear the freshness alert. Source
 timestamps, delivery gaps and the 48-hour query limit can hide findings; Arc
 identity does not authenticate the local process.

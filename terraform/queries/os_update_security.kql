@@ -70,14 +70,8 @@ let UnknownRuns = Events
     | extend Run=row_cumsum(iff(Restart, 1, 0))
     | where Status == "unknown"
     | summarize UnknownFirst=min(ObservedAt), UnknownLast=max(ObservedAt) by Server, Epoch, Run
-    | summarize arg_max(UnknownLast, UnknownFirst, Epoch) by Server
-    | project Server, UnknownFirst, UnknownLast, UnknownEpoch=Epoch;
-let UnknownEpochChanges = UnknownRuns
-    | join kind=inner (RawEvents
-        | where IdentityValid
-        | project Server, LaterEpoch=Epoch, LaterAt=ObservedAt, TimestampValid) on Server
-    | where LaterEpoch != UnknownEpoch and (not(TimestampValid) or LaterAt > UnknownLast)
-    | summarize UnknownEpochChanged=count() by Server;
+    | summarize arg_max(UnknownLast, UnknownFirst) by Server
+    | project Server, UnknownFirst, UnknownLast;
 let Positives = Events
     | where Valid and Status == "partial" and Aged > 0
     | join kind=leftanti (ConflictingEpochs | project Server, Epoch) on Server, Epoch
@@ -100,7 +94,6 @@ ExpectedServers
 | join kind=leftouter Latest on Server
 | join kind=leftouter ValidFreshness on Server
 | join kind=leftouter UnknownRuns on Server
-| join kind=leftouter UnknownEpochChanges on Server
 | join kind=leftouter Positives on Server
 | join kind=leftouter EpochChanges on Server
 | join kind=leftouter ScopedZeros on Server, PositiveEpoch, PositiveEsmSources
@@ -117,10 +110,7 @@ ExpectedServers
     and (not(LatestIdentityValid) or (LatestEpoch == PositiveEpoch and Ordered)), false)
 | extend StreamFresh=coalesce(LastValid > ago(3h), false)
 | extend PersistentUnknown=coalesce(StreamFresh and UnknownLast == LastValid
-    and UnknownLast - UnknownFirst >= 3h and isnull(UnknownEpochChanged)
-    and (LatestTies == 1 or UnknownLast < LatestAt)
-    and (LatestTies == 1 or (LatestIdentities == LatestTies and array_length(LatestEpochs) == 1))
-    and (not(LatestIdentityValid) or (LatestEpoch == UnknownEpoch and Ordered)), false)
+    and UnknownLast - UnknownFirst >= 3h, false)
 | extend CurrentObservation=case(isnull(LatestAt), "Missing",
     not(LatestValid) or not(Ordered), "Unknown or conflicting", not(StreamFresh), "Stale or missing",
     LatestStatus == "unknown", "Unknown", LatestStatus == "partial", "Partial", "Unknown")
