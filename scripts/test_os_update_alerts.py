@@ -313,6 +313,8 @@ class OsUpdateReportedRunFailureTests(unittest.TestCase):
         )
         query = query.replace("${local.os_updates_expected_servers_kql}", inventory)
         query = query.replace("IngestedAt=ingestion_time()", "IngestedAt=FixtureIngestedAt")
+        query = query.replace("now()", f"datetime({timestamp(now)})")
+        query = re.sub(r"ago\((\d+[mhd])\)", lambda match: f"(datetime({timestamp(now)}) - {match.group(1)})", query)
         cls.matches = set()
         for offset in range(0, len(hosts), 3):
             batch = [entry for host in hosts[offset:offset + 3] for entry in rows[host]]
