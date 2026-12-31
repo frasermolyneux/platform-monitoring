@@ -192,6 +192,63 @@ class SecurityObservationTests(unittest.TestCase):
             ],
             "missing": [],
         }
+
+        def unknown_series(host, ages, first_sequence=1, epoch="a" * 32):
+            return [
+                row(host, unknown(host, age, sequence=sequence, epoch=epoch), age)
+                for sequence, age in enumerate(ages, first_sequence)
+            ]
+
+        rows.update({
+            "unknown_spanning": unknown_series("unknown_spanning", [185, 125, 65, 5]),
+            "unknown_two_samples": unknown_series("unknown_two_samples", [185, 5]),
+            "unknown_short": unknown_series("unknown_short", [184, 124, 64, 5]),
+            "unknown_gap": unknown_series("unknown_gap", [186, 5]),
+            "unknown_stopped": unknown_series("unknown_stopped", [400, 340, 280, 220]),
+            "unknown_partial_null": [
+                row("unknown_partial_null", event("unknown_partial_null", age, sequence, pending_26h_count=None), age)
+                for sequence, age in enumerate([185, 125, 65, 5], 1)
+            ],
+            "unknown_partial_mid": (
+                unknown_series("unknown_partial_mid", [185, 125])
+                + [row("unknown_partial_mid", event("unknown_partial_mid", 65, 3, pending_26h_count=None), 65)]
+                + unknown_series("unknown_partial_mid", [5], first_sequence=4)
+            ),
+            "unknown_partial_latest": (
+                unknown_series("unknown_partial_latest", [185, 125, 65, 5])
+                + [row("unknown_partial_latest", event("unknown_partial_latest", 1, 5, pending_26h_count=None), 1)]
+            ),
+            "unknown_replay_partial": (
+                unknown_series("unknown_replay_partial", [185, 125, 65, 5], first_sequence=2)
+                + [row("unknown_replay_partial", event("unknown_replay_partial", 245, 1, pending_26h_count=None), 1)]
+            ),
+            "unknown_delayed_partial": (
+                unknown_series("unknown_delayed_partial", [185, 125])
+                + unknown_series("unknown_delayed_partial", [5], first_sequence=4)
+                + [row("unknown_delayed_partial", event("unknown_delayed_partial", 65, 3, pending_26h_count=None), 1)]
+            ),
+            "unknown_delayed_bridge": [
+                row("unknown_delayed_bridge", unknown("unknown_delayed_bridge", 245, 1), 245),
+                row("unknown_delayed_bridge", unknown("unknown_delayed_bridge", 5, 3), 5),
+                row("unknown_delayed_bridge", unknown("unknown_delayed_bridge", 125, 2), 1),
+            ],
+            "unknown_malformed_after": (
+                unknown_series("unknown_malformed_after", [185, 125, 65, 5])
+                + [row("unknown_malformed_after", "{broken", 1)]
+            ),
+            "unknown_epoch_reset": (
+                unknown_series("unknown_epoch_reset", [185, 125, 65, 5])
+                + unknown_series("unknown_epoch_reset", [1], epoch="b" * 32)
+            ),
+            "unknown_conflict": (
+                unknown_series("unknown_conflict", [185, 125, 65, 5])
+                + [row("unknown_conflict", unknown("unknown_conflict", 65, 3, metadata_updated_at=None), 1)]
+            ),
+            "unknown_replay_only": [
+                row("unknown_replay_only", unknown("unknown_replay_only", 185, 1), age)
+                for age in [185, 65, 1]
+            ],
+        })
         hosts = tuple(rows)
         table = (
             "datatable(TimeGenerated:datetime,Facility:string,ProcessName:string,"
@@ -199,7 +256,14 @@ class SecurityObservationTests(unittest.TestCase):
         )
         query = query.replace("now()", f"datetime({timestamp(now)})")
         query = re.sub(r"ago\((\d+[mhd])\)", lambda m: f"(datetime({timestamp(now)}) - {m.group(1)})", query)
+        alert_source = (Path(__file__).resolve().parents[1] / "terraform" / "os_update_alerts.tf").read_text(
+            encoding="utf-8"
+        )
+        alert_block = alert_source.split('"os_update_security_observation_missing" {', 1)[1]
+        alert_expression = re.search(r'query = ("(?:\\.|[^"\\])*")', alert_block).group(1)
+        alert_suffix = json.loads(alert_expression).removeprefix("${local.os_updates_security_query}")
         cls.results = {}
+        cls.alerts = {}
         for offset in range(0, len(hosts), 10):
             selected = hosts[offset:offset + 10]
             inventory = ", ".join(f"'{host}', '/test/{host}'" for host in selected)
@@ -207,29 +271,38 @@ class SecurityObservationTests(unittest.TestCase):
             fixture = f"({table} [{', '.join(batch)}] | extend SyslogMessage=base64_decode_tostring(Raw))"
             statement = query.replace("__OS_UPDATES_EXPECTED_SERVERS_KQL__", inventory)
             statement = statement.replace("materialize(Syslog", f"materialize({fixture}")
-            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".json", delete=False) as body:
-                json.dump({"query": statement}, body)
-                body_path = Path(body.name)
-            try:
-                result = subprocess.run(
-                    [
-                        shutil.which("az") or "az", "rest", "--method", "post",
-                        "--subscription", SUBSCRIPTION, "--resource", "https://api.loganalytics.io",
-                        "--url", f"https://api.loganalytics.io/v1/workspaces/{WORKSPACE}/query",
-                        "--body", f"@{body_path}", "-o", "json",
-                    ],
-                    capture_output=True, text=True, timeout=60,
-                )
-            finally:
-                body_path.unlink()
-            if result.returncode:
-                raise RuntimeError(result.stderr)
-            table_result = json.loads(result.stdout)["tables"][0]
-            columns = [column["name"] for column in table_result["columns"]]
+            def execute(text):
+                with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".json", delete=False) as body:
+                    json.dump({"query": text}, body)
+                    body_path = Path(body.name)
+                try:
+                    result = subprocess.run(
+                        [
+                            shutil.which("az") or "az", "rest", "--method", "post",
+                            "--subscription", SUBSCRIPTION, "--resource", "https://api.loganalytics.io",
+                            "--url", f"https://api.loganalytics.io/v1/workspaces/{WORKSPACE}/query",
+                            "--body", f"@{body_path}", "-o", "json",
+                        ],
+                        capture_output=True, text=True, timeout=60,
+                    )
+                finally:
+                    body_path.unlink()
+                if result.returncode:
+                    raise RuntimeError(result.stderr)
+                table_result = json.loads(result.stdout)["tables"][0]
+                columns = [column["name"] for column in table_result["columns"]]
+                return [
+                    {name: str(value) for name, value in zip(columns, values)}
+                    for values in table_result["rows"]
+                ]
+
             cls.results.update(
-                (item["Server"], item)
-                for values in table_result["rows"]
-                if (item := {name: str(value) for name, value in zip(columns, values)})["Server"] in selected
+                (item["Server"], item) for item in execute(statement) if item["Server"] in selected
+            )
+            cls.alerts.update(
+                (item["Server"], item["AlertCondition"])
+                for item in execute(statement + alert_suffix)
+                if item["Server"] in selected
             )
 
     def test_partial_positives_and_unknown_are_bounded(self):
@@ -251,6 +324,10 @@ class SecurityObservationTests(unittest.TestCase):
             "invalid_replay_old_first", "invalid_replay_new_first",
             "new_epoch_conflict_old", "new_epoch_conflict_new",
             "unknown_only", "unknown_future_metadata",
+            "unknown_spanning", "unknown_two_samples", "unknown_short", "unknown_gap",
+            "unknown_partial_null", "unknown_partial_mid", "unknown_partial_latest",
+            "unknown_replay_partial", "unknown_delayed_partial", "unknown_malformed_after",
+            "unknown_delayed_bridge", "unknown_epoch_reset",
         }
         self.assertEqual({host for host, row in self.results.items() if row["StreamFresh"] == "True"}, expected)
         self.assertEqual(self.results["missing"]["CurrentObservation"], "Missing")
@@ -268,6 +345,22 @@ class SecurityObservationTests(unittest.TestCase):
         for field in ("AgeSignal", "StreamFresh", "CurrentObservation"):
             self.assertEqual(self.results["conflict_replay_old"][field], self.results["conflict_replay_new"][field])
             self.assertEqual(self.results["new_epoch_conflict_old"][field], self.results["new_epoch_conflict_new"][field])
+
+    def test_persistent_unknown_uses_original_order_and_separate_freshness(self):
+        expected = {"unknown_spanning", "unknown_two_samples", "unknown_replay_partial", "unknown_delayed_bridge", "unknown_malformed_after"}
+        self.assertEqual({host for host, row in self.results.items() if row["PersistentUnknown"] == "True"}, expected)
+        for host in ("unknown_stopped", "unknown_conflict", "unknown_replay_only", "missing"):
+            self.assertEqual(self.results[host]["StreamFresh"], "False")
+            self.assertEqual(self.results[host]["PersistentUnknown"], "False")
+        for host in ("unknown_partial_null", "unknown_partial_mid", "unknown_partial_latest", "unknown_delayed_partial"):
+            self.assertEqual(self.results[host]["StreamFresh"], "True")
+            self.assertEqual(self.results[host]["PersistentUnknown"], "False")
+        for host in expected:
+            self.assertEqual(self.alerts[host], "ReportedUnknown")
+        for host in ("unknown_stopped", "unknown_conflict", "unknown_replay_only", "missing"):
+            self.assertEqual(self.alerts[host], "Missing")
+        for host in ("unknown_partial_null", "unknown_partial_mid", "unknown_partial_latest", "unknown_delayed_partial"):
+            self.assertNotIn(host, self.alerts)
 
 
 if __name__ == "__main__":

@@ -363,7 +363,7 @@
     {
       "type": 1,
       "content": {
-        "json": "### Security-origin package samples\nPartial cached-source samples only; Ubuntu priority is unknown. A positive means at least one package was sampled pending for 26 hours, not that an update was attempted or continuously pending. ESM not_visible is unassessed; visible is not complete coverage. Unknown, stale, expired or missing data and alert closure do not prove remediation. AgeSignal retains a recent positive through unknown only for three hours; ScopedZero is one sample, not recovery.",
+        "json": "### Security-origin package samples\nPartial cached-source samples only; Ubuntu priority is unknown. A positive means at least one package was sampled pending for 26 hours, not that an update was attempted or continuously pending. ESM not_visible is unassessed; visible is not complete coverage. PersistentUnknown means unknown samples spanned three hours with no observed partial and no sample gap over three hours; it does not prove continuity. A partial with null pending age is not an unknown status. Unknown, stale, expired or missing data and alert closure do not prove remediation. AgeSignal retains a recent positive through unknown only for three hours; ScopedZero is one sample, not recovery.",
         "style": "info"
       },
       "name": "osUpdateSecurityTitle"

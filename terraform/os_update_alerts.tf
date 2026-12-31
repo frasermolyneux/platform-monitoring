@@ -227,15 +227,21 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "os_update_security_ob
   query_time_range_override = "P2D"
   scopes                    = [azurerm_log_analytics_workspace.noncritical[0].id]
   severity                  = 2
-  description               = "No valid security-stream observation for three hours. Security coverage and host status are unknown; check the fleet workbook and Arc heartbeat."
+  description               = "Security-stream observations are missing or sampled unknown for at least three hours. Coverage and host status are unknown; closure does not prove remediation."
   enabled                   = true
   auto_mitigation_enabled   = true
 
   criteria {
-    query = "${local.os_updates_security_query}\n| where not(StreamFresh)\n| project TimeGenerated, Server"
+    query = "${local.os_updates_security_query}\n| extend AlertCondition=case(not(StreamFresh), \"Missing\", PersistentUnknown, \"ReportedUnknown\", \"\")\n| where isnotempty(AlertCondition)\n| project TimeGenerated, Server, AlertCondition"
 
     dimension {
       name     = "Server"
+      operator = "Include"
+      values   = ["*"]
+    }
+
+    dimension {
+      name     = "AlertCondition"
       operator = "Include"
       values   = ["*"]
     }
