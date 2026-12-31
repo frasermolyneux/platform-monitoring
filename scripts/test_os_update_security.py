@@ -264,6 +264,22 @@ class SecurityObservationTests(unittest.TestCase):
                 unknown_series("unknown_expired_invalid_replay", [400, 340, 280, 220])
                 + [row("unknown_expired_invalid_replay", event("unknown_expired_invalid_replay", 240, 1, epoch="b" * 32, observed_at=None), 1)]
             ),
+            "positive_invalid_epoch_old": [
+                row("positive_invalid_epoch_old", event("positive_invalid_epoch_old", 240, 1, epoch="b" * 32, observed_at=None), 240),
+                row("positive_invalid_epoch_old", event("positive_invalid_epoch_old", 5), 5),
+            ],
+            "positive_invalid_epoch_recent": [
+                row("positive_invalid_epoch_recent", event("positive_invalid_epoch_recent", 65), 65),
+                row("positive_invalid_epoch_recent", event("positive_invalid_epoch_recent", 1, 1, epoch="b" * 32, observed_at=None), 1),
+            ],
+            "positive_expired_invalid_replay": [
+                row("positive_expired_invalid_replay", event("positive_expired_invalid_replay", 220), 220),
+                row("positive_expired_invalid_replay", event("positive_expired_invalid_replay", 1, 1, epoch="b" * 32, observed_at=None), 1),
+            ],
+            "positive_future_epoch": [
+                row("positive_future_epoch", event("positive_future_epoch", 65), 65),
+                row("positive_future_epoch", event("positive_future_epoch", -60, 1, epoch="b" * 32), 1),
+            ],
             "unknown_conflict": (
                 unknown_series("unknown_conflict", [185, 125, 65, 5])
                 + [row("unknown_conflict", unknown("unknown_conflict", 65, 3, metadata_updated_at=None), 1)]
@@ -330,7 +346,7 @@ class SecurityObservationTests(unittest.TestCase):
             )
 
     def test_partial_positives_and_unknown_are_bounded(self):
-        expected = {"positive", "unknown", "zero_esm_change", "age_zero", "duplicate", "replay", "late_old_zero", "invalid_after", "invalid_replay_old_first", "invalid_replay_new_first", "tie_replay_low", "tie_replay_high"}
+        expected = {"positive", "unknown", "zero_esm_change", "age_zero", "duplicate", "replay", "late_old_zero", "invalid_after", "invalid_replay_old_first", "invalid_replay_new_first", "tie_replay_low", "tie_replay_high", "positive_invalid_epoch_old", "positive_invalid_epoch_recent", "positive_future_epoch"}
         self.assertEqual({host for host, row in self.results.items() if row["AgeSignal"] == "True"}, expected)
         self.assertEqual(self.results["unknown"]["CurrentObservation"], "Unknown")
         for host in ("tie_replay_low", "tie_replay_high"):
@@ -340,6 +356,7 @@ class SecurityObservationTests(unittest.TestCase):
         self.assertEqual(self.results["zero"]["SignalState"], "Scoped zero; not recovery")
         self.assertEqual(self.results["stale_unknown"]["SignalState"], "Positive expired; unknown")
         self.assertEqual(self.results["expired"]["SignalState"], "Positive expired; unknown")
+        self.assertEqual(self.results["positive_expired_invalid_replay"]["AgeSignal"], "False")
 
     def test_freshness_is_independent_of_positive_and_basic_stream(self):
         expected = {
@@ -353,6 +370,7 @@ class SecurityObservationTests(unittest.TestCase):
             "unknown_replay_partial", "unknown_delayed_partial", "unknown_malformed_after",
             "unknown_delayed_bridge", "unknown_epoch_reset", "unknown_interleaved_epoch", "unknown_invalid_epoch_old",
             "unknown_invalid_epoch_recent", "unknown_future_epoch_recent", "unknown_invalid_epoch_replayed",
+            "positive_invalid_epoch_old", "positive_invalid_epoch_recent", "positive_future_epoch",
         }
         self.assertEqual({host for host, row in self.results.items() if row["StreamFresh"] == "True"}, expected)
         self.assertEqual(self.results["missing"]["CurrentObservation"], "Missing")

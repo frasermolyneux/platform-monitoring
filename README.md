@@ -64,7 +64,9 @@ This avoids re-firing old evidence after activation; a longer hold would
 require durable alert state. A newer valid zero with the same epoch and ESM
 visibility means only one sample found no pending packages. The alert can also
 resolve on expiry, missing or invalid observations, or a reset; closure is
-never proof of remediation. The stream alert distinguishes `Missing` (no valid
+never proof of remediation. An unorderable other-epoch record does not by itself
+end the three-hour hold, but may conceal a real reset. The stream alert
+distinguishes `Missing` (no valid
 security event for three hours) from `ReportedUnknown` (valid unknown samples
 spanning at least three hours, with no observed valid partial between them and
 no sample gap over three hours). This is sampled evidence, not proof of
