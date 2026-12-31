@@ -39,6 +39,17 @@ The Arc source ID and payload identity checks identify the reporting resource;
 they do not authenticate the local process. Log Analytics delays and alert
 evaluation failures can delay or prevent notification.
 
+The per-host and mode reported-run-failure alert is a partial signal from
+`platform-os-updates-run-v0` callbacks, not complete update-failure coverage.
+It distinguishes `install`, `download_only`, and `unknown` and does not infer
+remediation from a success or silence. The five-minute evaluation, 15-minute
+ingestion window, and 24-hour callback-age cap are provisional engineering
+defaults. Failures for the same host and mode coalesce while the alert is fired;
+late data, evaluation failures, and the age cap can cause misses, and replays
+can fire again. Automatic resolution means the report window expired, not that
+the failure was fixed. Failure notification delivery remains unverified until
+observed for a real failure.
+
 The workbook's KQL fixture tests use a read-only Log Analytics query with inline
 data, without emitting events. Set `OS_UPDATES_TEST_WORKSPACE_ID` and
 `OS_UPDATES_TEST_SUBSCRIPTION_ID` before running
