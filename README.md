@@ -50,10 +50,29 @@ can fire again. Automatic resolution means the report window expired, not that
 the failure was fixed. Failure notification delivery remains unverified until
 observed for a real failure.
 
+The security-origin sample has independent per-host alerts for missing valid
+observations for three hours and for a partial sample reporting a package
+pending for at least 26 hours. Its cached-source coverage is partial, severity
+is unknown, and the sampled age does not establish an update attempt, continuous
+presence or the same fix. ESM `not_visible` is unassessed; `visible` is not
+complete coverage. The workbook shows the newest observation, stream freshness
+and whether a prior positive expired or a scoped zero was observed.
+
+The age alert coalesces by host and retains the most recent positive through
+unknown observations only while that positive is less than three hours old.
+This avoids re-firing old evidence after activation; a longer hold would
+require durable alert state. A newer valid zero with the same epoch and ESM
+visibility means only one sample found no pending packages. The alert can also
+resolve on expiry, missing or invalid observations, or a reset; closure is
+never proof of remediation. The independent stream alert reports missing valid
+observations, not update health. Source timestamps, delivery gaps and the
+48-hour query limit can hide findings; Arc identity does not authenticate the
+local process.
+
 The workbook's KQL fixture tests use a read-only Log Analytics query with inline
 data, without emitting events. Set `OS_UPDATES_TEST_WORKSPACE_ID` and
 `OS_UPDATES_TEST_SUBSCRIPTION_ID` before running
-`python -m unittest scripts.test_os_update_observations scripts.test_os_update_alerts`.
+`python -m unittest scripts.test_os_update_observations scripts.test_os_update_alerts scripts.test_os_update_security`.
 
 The shared stack also alerts on Linux root filesystems below the warning or
 critical free-space thresholds and on structured managed-database health events

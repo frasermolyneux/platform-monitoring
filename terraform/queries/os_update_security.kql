@@ -1,0 +1,96 @@
+let ExpectedServers = datatable(Server:string, SourceId:string) [__OS_UPDATES_EXPECTED_SERVERS_KQL__];
+let GroupedEvents = materialize(Syslog
+    | where TimeGenerated >= ago(48h)
+    | where Facility == "local0" and ProcessName == "platform-os-updates-security"
+    | extend SourceId=tolower(_ResourceId), Event=parse_json(SyslogMessage)
+    | join kind=inner ExpectedServers on SourceId
+    | where tolower(Computer) == Server
+    | extend ObservedAt=todatetime(Event.observed_at), MetadataAt=todatetime(Event.metadata_updated_at),
+             Epoch=tostring(Event.epoch), Sequence=tolong(Event.sequence), Status=tostring(Event.status),
+             Pending=tolong(Event.pending_count), Aged=tolong(Event.pending_26h_count),
+             EsmPending=tolong(Event.esm_pending_count), EsmSources=tostring(Event.esm_sources)
+    | extend IdentityValid=coalesce(Epoch matches regex "^[0-9a-f]{32}$" and gettype(Event.sequence) == "long" and Sequence >= 1, false),
+             TimestampValid=coalesce(isnotnull(ObservedAt) and ObservedAt >= ago(48h) and ObservedAt <= now() + 5m and ObservedAt <= TimeGenerated + 5m, false)
+    | extend EventAt=iff(TimestampValid, ObservedAt, TimeGenerated),
+             EventKey=iff(IdentityValid, strcat(Epoch, ":", Sequence), strcat("invalid:", hash_sha256(SyslogMessage)))
+    | extend PayloadValid=coalesce(gettype(Event) == "dictionary"
+        and tostring(Event.schema) == "platform-os-updates-security-v0"
+        and tolower(tostring(Event.host)) == Server
+        and IdentityValid and TimestampValid and tostring(Event.severity) == "unknown"
+        and ((Status == "unknown" and isnull(Event.pending_count) and isnull(Event.pending_26h_count)
+              and isnull(Event.esm_pending_count) and EsmSources == "unknown")
+          or (Status == "partial" and gettype(Event.pending_count) == "long" and Pending >= 0
+              and gettype(Event.esm_pending_count) == "long" and EsmPending >= 0 and EsmPending <= Pending
+              and ((isnull(Event.pending_26h_count) and Pending > 0) or (gettype(Event.pending_26h_count) == "long" and Aged >= 0 and Aged <= Pending))
+              and EsmSources in ("visible", "not_visible")
+              and (EsmSources == "visible" or EsmPending == 0)
+              and isnotnull(MetadataAt) and MetadataAt <= ObservedAt and MetadataAt >= ObservedAt - 48h)), false)
+    | summarize arg_max(TimeGenerated, *), Variants=make_set(hash_sha256(SyslogMessage), 2) by Server, EventKey);
+let EventTimeCounts = GroupedEvents | summarize TimeTies=count() by Server, EventAt;
+let Events = materialize(GroupedEvents
+    | join kind=inner EventTimeCounts on Server, EventAt
+    | extend Valid=PayloadValid and array_length(Variants) == 1 and TimeTies == 1);
+let LatestTime = Events | summarize LatestAt=max(EventAt) by Server;
+let Latest = Events
+    | join kind=inner LatestTime on Server
+    | where EventAt == LatestAt
+    | summarize arg_max(TimeGenerated, *), LatestTies=count() by Server
+    | project Server, LatestAt, LatestTies, LatestObserved=ObservedAt, LatestEpoch=Epoch, LatestSequence=Sequence,
+              LatestIdentityValid=IdentityValid, LatestValid=Valid and LatestTies == 1,
+              LatestStatus=Status, LatestPending=Pending, LatestAged=Aged, LatestEsmSources=EsmSources;
+let MaxSequences = Events | where IdentityValid | summarize MaxSequence=max(Sequence) by Server, Epoch;
+let BadSequences = materialize(Events
+    | where IdentityValid and TimestampValid
+    | project Server, Epoch, EarlierAt=ObservedAt, EarlierSequence=Sequence
+    | join kind=inner (Events
+        | where IdentityValid and TimestampValid
+        | project Server, Epoch, LaterAt=ObservedAt, LaterSequence=Sequence) on Server, Epoch
+    | where EarlierAt < LaterAt and EarlierSequence >= LaterSequence
+    | summarize BadSequence=count() by Server, Epoch);
+let ValidFreshness = Events
+    | where Valid
+    | join kind=leftanti (BadSequences | project Server, Epoch) on Server, Epoch
+    | summarize LastValid=max(ObservedAt) by Server;
+let Positives = Events
+    | where Valid and Status == "partial" and Aged > 0
+    | summarize arg_max(ObservedAt, *) by Server
+    | project Server, PositiveAt=ObservedAt, PositiveEpoch=Epoch, PositiveSequence=Sequence,
+              PositiveEsmSources=EsmSources;
+let EpochChanges = Positives
+    | join kind=inner (Events
+        | where IdentityValid and TimestampValid
+        | project Server, LaterEpoch=Epoch, LaterAt=ObservedAt) on Server
+    | where LaterAt > PositiveAt and LaterEpoch != PositiveEpoch
+    | summarize EpochChanged=count() by Server;
+let ScopedZeros = Events
+    | where Valid and Status == "partial" and Pending == 0
+    | summarize arg_max(ObservedAt, *) by Server, Epoch, EsmSources
+    | project Server, PositiveEpoch=Epoch, PositiveEsmSources=EsmSources,
+              ZeroAt=ObservedAt, ZeroSequence=Sequence;
+ExpectedServers
+| join kind=leftouter Latest on Server
+| join kind=leftouter ValidFreshness on Server
+| join kind=leftouter Positives on Server
+| join kind=leftouter EpochChanges on Server
+| join kind=leftouter ScopedZeros on Server, PositiveEpoch, PositiveEsmSources
+| join kind=leftouter (MaxSequences | project Server, LatestEpoch=Epoch, MaxSequence) on Server, LatestEpoch
+| join kind=leftouter (BadSequences | project Server, LatestEpoch=Epoch, LatestBadSequence=BadSequence) on Server, LatestEpoch
+| join kind=leftouter (BadSequences | project Server, PositiveEpoch=Epoch, PositiveBadSequence=BadSequence) on Server, PositiveEpoch
+| extend Ordered=coalesce(LatestIdentityValid and LatestSequence == MaxSequence and isnull(LatestBadSequence), false)
+| extend ScopedZero=coalesce(ZeroAt > PositiveAt and ZeroSequence > PositiveSequence and isnull(PositiveBadSequence), false)
+| extend AgeSignal=coalesce(isnotnull(PositiveAt) and PositiveAt > ago(3h) and not(ScopedZero)
+    and isnull(EpochChanged) and isnull(PositiveBadSequence)
+    and (LatestTies == 1 or PositiveAt < LatestAt)
+    and (not(LatestIdentityValid) or (LatestEpoch == PositiveEpoch and Ordered)), false)
+| extend StreamFresh=coalesce(LastValid > ago(3h), false)
+| extend CurrentObservation=case(isnull(LatestAt), "Missing",
+    not(LatestValid) or not(Ordered), "Unknown or conflicting", not(StreamFresh), "Stale or missing",
+    LatestStatus == "unknown", "Unknown", LatestStatus == "partial", "Partial", "Unknown")
+| extend SignalState=case(AgeSignal, "Recent positive", ScopedZero, "Scoped zero; not recovery",
+    isnull(PositiveAt), "No positive in 48h; unknown",
+    PositiveAt <= ago(3h), "Positive expired; unknown", "Unknown")
+| project TimeGenerated=now(), Server, StreamFresh, CurrentObservation, LatestObserved,
+          Pending=iff(LatestValid and Ordered and LatestStatus == "partial", LatestPending, long(null)),
+          Pending26h=iff(LatestValid and Ordered and LatestStatus == "partial", LatestAged, long(null)),
+          EsmSources=iff(LatestValid and Ordered, LatestEsmSources, "unknown"),
+          AgeSignal, SignalState, PositiveAt, ScopedZero

@@ -333,7 +333,7 @@
     {
       "type": 1,
       "content": {
-        "json": "## OS update observations (provisional)\nThese are unverified v0 reports, not update or observer health. Security, Ubuntu priority, pending age and run outcomes are Unknown. Cached APT candidate counts are not security-update counts. Timestamps can be delayed, incorrect or replayed; a record does not prove current collection. Missing records mean only that none matched in the last 30 days.",
+        "json": "## OS update observations (provisional)\nThese are unverified v0 reports, not update or observer health. Cached APT candidate counts are not security-update counts. Timestamps can be delayed, incorrect or replayed; a record does not prove current collection. Missing basic records mean only that none matched in the last 30 days.",
         "style": "info"
       },
       "name": "osUpdateObservationsTitle"
@@ -359,6 +359,36 @@
         }
       },
       "name": "osUpdateObservations"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "### Security-origin package samples\nPartial cached-source samples only; Ubuntu priority is unknown. A positive means at least one package was sampled pending for 26 hours, not that an update was attempted or continuously pending. ESM not_visible is unassessed; visible is not complete coverage. Unknown, stale, expired or missing data and alert closure do not prove remediation. AgeSignal retains a recent positive through unknown only for three hours; ScopedZero is one sample, not recovery.",
+        "style": "info"
+      },
+      "name": "osUpdateSecurityTitle"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "__OS_UPDATE_SECURITY_QUERY__",
+        "size": 0,
+        "title": "Partial security-origin sample by expected host",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "__FLEET_WORKSPACE_RESOURCE_ID__"
+        ],
+        "timeContext": {
+          "durationMs": 172800000
+        },
+        "visualization": "table",
+        "gridSettings": {
+          "filter": true
+        }
+      },
+      "name": "osUpdateSecurity"
     },
     {
       "type": 1,
@@ -457,7 +487,7 @@
       "type": 3,
       "content": {
         "version": "KqlItem/1.0",
-        "query": "AlertsManagementResources\n| where type =~ 'microsoft.alertsmanagement/alerts'\n| extend AlertState=tostring(properties.essentials.alertState), MonitorCondition=tostring(properties.essentials.monitorCondition), Severity=tostring(properties.essentials.severity), Rule=tostring(properties.essentials.alertRule), TargetType=tostring(properties.essentials.targetResourceType)\n| where Rule contains 'platform-backup-' or Rule contains 'platform-os-update-observation-missing-' or Rule contains 'platform-os-update-cached-scan-failure-' or Rule contains 'platform-os-update-reported-run-failure-' or TargetType =~ 'microsoft.hybridcompute/machines'\n| summarize Unresolved=countif(MonitorCondition == 'Fired' and AlertState in ('New', 'Acknowledged')), New=countif(MonitorCondition == 'Fired' and AlertState == 'New'), Acknowledged=countif(MonitorCondition == 'Fired' and AlertState == 'Acknowledged')\n| extend Tiles=pack_array(pack('Metric', 'Unresolved', 'Value', Unresolved, 'Health', iff(Unresolved == 0, 'Healthy', 'Attention')), pack('Metric', 'New', 'Value', New, 'Health', iff(New == 0, 'Healthy', 'Attention')), pack('Metric', 'Acknowledged', 'Value', Acknowledged, 'Health', iff(Acknowledged == 0, 'Healthy', 'Attention')))\n| mv-expand Tiles\n| project Metric=tostring(Tiles.Metric), Value=toint(Tiles.Value), Health=tostring(Tiles.Health)",
+        "query": "AlertsManagementResources\n| where type =~ 'microsoft.alertsmanagement/alerts'\n| extend AlertState=tostring(properties.essentials.alertState), MonitorCondition=tostring(properties.essentials.monitorCondition), Severity=tostring(properties.essentials.severity), Rule=tostring(properties.essentials.alertRule), TargetType=tostring(properties.essentials.targetResourceType)\n| where Rule contains 'platform-backup-' or Rule contains 'platform-os-update-observation-missing-' or Rule contains 'platform-os-update-cached-scan-failure-' or Rule contains 'platform-os-update-reported-run-failure-' or Rule contains 'platform-os-update-security-observation-missing-' or Rule contains 'platform-os-update-security-aged-' or TargetType =~ 'microsoft.hybridcompute/machines'\n| summarize Unresolved=countif(MonitorCondition == 'Fired' and AlertState in ('New', 'Acknowledged')), New=countif(MonitorCondition == 'Fired' and AlertState == 'New'), Acknowledged=countif(MonitorCondition == 'Fired' and AlertState == 'Acknowledged')\n| extend Tiles=pack_array(pack('Metric', 'Unresolved', 'Value', Unresolved, 'Health', iff(Unresolved == 0, 'Healthy', 'Attention')), pack('Metric', 'New', 'Value', New, 'Health', iff(New == 0, 'Healthy', 'Attention')), pack('Metric', 'Acknowledged', 'Value', Acknowledged, 'Health', iff(Acknowledged == 0, 'Healthy', 'Attention')))\n| mv-expand Tiles\n| project Metric=tostring(Tiles.Metric), Value=toint(Tiles.Value), Health=tostring(Tiles.Health)",
         "size": 0,
         "title": "Current alert workload",
         "queryType": 1,
@@ -505,7 +535,7 @@
       "type": 3,
       "content": {
         "version": "KqlItem/1.0",
-        "query": "AlertsManagementResources\n| where type =~ 'microsoft.alertsmanagement/alerts'\n| extend FireTime=todatetime(properties.essentials.startDateTime), AlertState=tostring(properties.essentials.alertState), MonitorCondition=tostring(properties.essentials.monitorCondition), Severity=tostring(properties.essentials.severity), Rule=tostring(properties.essentials.alertRule), TargetResource=tostring(properties.essentials.targetResource), TargetType=tostring(properties.essentials.targetResourceType), Description=tostring(properties.essentials.description)\n| where Rule contains 'platform-backup-' or Rule contains 'platform-os-update-observation-missing-' or Rule contains 'platform-os-update-cached-scan-failure-' or Rule contains 'platform-os-update-reported-run-failure-' or TargetType =~ 'microsoft.hybridcompute/machines'\n| where MonitorCondition == 'Fired' and AlertState in ('New', 'Acknowledged')\n| extend Severity=case(isempty(Severity), 'Sev4', Severity in ('0', 'Sev0'), 'Sev0', Severity in ('1', 'Sev1'), 'Sev1', Severity in ('2', 'Sev2'), 'Sev2', Severity in ('3', 'Sev3'), 'Sev3', Severity in ('4', 'Sev4'), 'Sev4', Severity)\n| extend AgeMinutes=datetime_diff('minute', now(), FireTime)\n| project AlertId=id, FireTime, Severity, AlertState, AgeMinutes, Name=name, Rule, TargetResource, Description\n| order by FireTime desc",
+        "query": "AlertsManagementResources\n| where type =~ 'microsoft.alertsmanagement/alerts'\n| extend FireTime=todatetime(properties.essentials.startDateTime), AlertState=tostring(properties.essentials.alertState), MonitorCondition=tostring(properties.essentials.monitorCondition), Severity=tostring(properties.essentials.severity), Rule=tostring(properties.essentials.alertRule), TargetResource=tostring(properties.essentials.targetResource), TargetType=tostring(properties.essentials.targetResourceType), Description=tostring(properties.essentials.description)\n| where Rule contains 'platform-backup-' or Rule contains 'platform-os-update-observation-missing-' or Rule contains 'platform-os-update-cached-scan-failure-' or Rule contains 'platform-os-update-reported-run-failure-' or Rule contains 'platform-os-update-security-observation-missing-' or Rule contains 'platform-os-update-security-aged-' or TargetType =~ 'microsoft.hybridcompute/machines'\n| where MonitorCondition == 'Fired' and AlertState in ('New', 'Acknowledged')\n| extend Severity=case(isempty(Severity), 'Sev4', Severity in ('0', 'Sev0'), 'Sev0', Severity in ('1', 'Sev1'), 'Sev1', Severity in ('2', 'Sev2'), 'Sev2', Severity in ('3', 'Sev3'), 'Sev3', Severity in ('4', 'Sev4'), 'Sev4', Severity)\n| extend AgeMinutes=datetime_diff('minute', now(), FireTime)\n| project AlertId=id, FireTime, Severity, AlertState, AgeMinutes, Name=name, Rule, TargetResource, Description\n| order by FireTime desc",
         "size": 0,
         "title": "Open alerts - select an alert to review, acknowledge or close it",
         "queryType": 1,
@@ -636,7 +666,7 @@
       "type": 3,
       "content": {
         "version": "KqlItem/1.0",
-        "query": "AlertsManagementResources\n| where type =~ 'microsoft.alertsmanagement/alerts'\n| extend FireTime=todatetime(properties.essentials.startDateTime), Severity=tostring(properties.essentials.severity), Rule=tostring(properties.essentials.alertRule), TargetType=tostring(properties.essentials.targetResourceType)\n| where FireTime {TimeRange}\n| where Rule contains 'platform-backup-' or Rule contains 'platform-os-update-observation-missing-' or Rule contains 'platform-os-update-cached-scan-failure-' or Rule contains 'platform-os-update-reported-run-failure-' or TargetType =~ 'microsoft.hybridcompute/machines'\n| extend Severity=case(isempty(Severity), 'Sev4', Severity in ('0', 'Sev0'), 'Sev0', Severity in ('1', 'Sev1'), 'Sev1', Severity in ('2', 'Sev2'), 'Sev2', Severity in ('3', 'Sev3'), 'Sev3', Severity in ('4', 'Sev4'), 'Sev4', Severity)\n| summarize Alerts=count() by bin(FireTime, 1d), Severity\n| order by FireTime asc",
+        "query": "AlertsManagementResources\n| where type =~ 'microsoft.alertsmanagement/alerts'\n| extend FireTime=todatetime(properties.essentials.startDateTime), Severity=tostring(properties.essentials.severity), Rule=tostring(properties.essentials.alertRule), TargetType=tostring(properties.essentials.targetResourceType)\n| where FireTime {TimeRange}\n| where Rule contains 'platform-backup-' or Rule contains 'platform-os-update-observation-missing-' or Rule contains 'platform-os-update-cached-scan-failure-' or Rule contains 'platform-os-update-reported-run-failure-' or Rule contains 'platform-os-update-security-observation-missing-' or Rule contains 'platform-os-update-security-aged-' or TargetType =~ 'microsoft.hybridcompute/machines'\n| extend Severity=case(isempty(Severity), 'Sev4', Severity in ('0', 'Sev0'), 'Sev0', Severity in ('1', 'Sev1'), 'Sev1', Severity in ('2', 'Sev2'), 'Sev2', Severity in ('3', 'Sev3'), 'Sev3', Severity in ('4', 'Sev4'), 'Sev4', Severity)\n| summarize Alerts=count() by bin(FireTime, 1d), Severity\n| order by FireTime asc",
         "size": 0,
         "title": "Fleet alerts over time",
         "queryType": 1,
