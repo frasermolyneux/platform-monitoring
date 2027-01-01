@@ -9,7 +9,11 @@ locals {
     data_json = jsondecode(replace(
       replace(
         replace(
-          file("workbooks/${f}"),
+          replace(
+            file("workbooks/${f}"),
+            "\"__OS_UPDATE_SECURITY_QUERY__\"",
+            jsonencode(local.os_updates_security_query)
+          ),
           "__FLEET_WORKSPACE_RESOURCE_ID__",
           var.noncritical_log_analytics.enabled ? azurerm_log_analytics_workspace.noncritical[0].id : azurerm_log_analytics_workspace.law.id
         ),
