@@ -65,8 +65,9 @@ or update-attempt coverage. The producer resets age after a gap over 30 hours,
 state or identity loss, or stale metadata; alert resolution and missing,
 unknown, null or zero samples are not remediation or a healthy result.
 
-The age alert coalesces by host and retains the most recent positive through
-unknown observations only while that positive is less than three hours old.
+The security-origin age alert coalesces by host and retains the most recent
+positive through unknown observations only while that positive is less than
+three hours old.
 This avoids re-firing old evidence after activation; a longer hold would
 require durable alert state. A newer valid zero with the same epoch and ESM
 visibility means only one sample found no pending packages. The alert can also
