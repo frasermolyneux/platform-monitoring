@@ -10,9 +10,13 @@ locals {
       replace(
         replace(
           replace(
-            file("workbooks/${f}"),
-            "\"__OS_UPDATE_SECURITY_QUERY__\"",
-            jsonencode(local.os_updates_security_query)
+            replace(
+              file("workbooks/${f}"),
+              "\"__OS_UPDATE_SECURITY_QUERY__\"",
+              jsonencode(local.os_updates_security_query)
+            ),
+            "\"__OS_UPDATE_SAMPLED_SAFE_AGE_QUERY__\"",
+            jsonencode(local.os_updates_sampled_safe_age_query)
           ),
           "__FLEET_WORKSPACE_RESOURCE_ID__",
           var.noncritical_log_analytics.enabled ? azurerm_log_analytics_workspace.noncritical[0].id : azurerm_log_analytics_workspace.law.id

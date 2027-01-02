@@ -58,8 +58,16 @@ presence or the same fix. ESM `not_visible` is unassessed; `visible` is not
 complete coverage. The workbook shows the newest observation, stream freshness
 and whether a prior positive expired or a scoped zero was observed.
 
-The age alert coalesces by host and retains the most recent positive through
-unknown observations only while that positive is less than three hours old.
+The sampled safe-upgrade resolver signal also has a per-host alert when its
+oldest tracked package identity is observed pending for more than eight days.
+This is a partial cached-APT diagnostic, not full backlog, security, installability
+or update-attempt coverage. The producer resets age after a gap over 30 hours,
+state or identity loss, or stale metadata; alert resolution and missing,
+unknown, null or zero samples are not remediation or a healthy result.
+
+The security-origin age alert coalesces by host and retains the most recent
+positive through unknown observations only while that positive is less than
+three hours old.
 This avoids re-firing old evidence after activation; a longer hold would
 require durable alert state. A newer valid zero with the same epoch and ESM
 visibility means only one sample found no pending packages. The alert can also
@@ -86,7 +94,7 @@ identity does not authenticate the local process.
 The workbook's KQL fixture tests use a read-only Log Analytics query with inline
 data, without emitting events. Set `OS_UPDATES_TEST_WORKSPACE_ID` and
 `OS_UPDATES_TEST_SUBSCRIPTION_ID` before running
-`python -m unittest scripts.test_os_update_observations scripts.test_os_update_alerts scripts.test_os_update_security`.
+`python -m unittest scripts.test_os_update_observations scripts.test_os_update_alerts scripts.test_os_update_security scripts.test_os_update_sampled_safe_age`.
 
 The shared stack also alerts on Linux root filesystems below the warning or
 critical free-space thresholds and on structured managed-database health events
