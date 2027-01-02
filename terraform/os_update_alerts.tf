@@ -4,6 +4,12 @@ locals {
     "__OS_UPDATES_EXPECTED_SERVERS_KQL__",
     local.os_updates_expected_servers_kql
   )
+
+  os_updates_sampled_safe_age_query = replace(
+    file("${path.module}/queries/os_update_sampled_safe_age.kql"),
+    "__OS_UPDATES_EXPECTED_SERVERS_KQL__",
+    local.os_updates_expected_servers_kql
+  )
 }
 
 resource "azurerm_monitor_scheduled_query_rules_alert_v2" "os_update_observation_missing" {
@@ -284,6 +290,51 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "os_update_security_ag
 
   criteria {
     query = "${local.os_updates_security_query}\n| where AgeSignal\n| project TimeGenerated, Server"
+
+    dimension {
+      name     = "Server"
+      operator = "Include"
+      values   = ["*"]
+    }
+
+    time_aggregation_method = "Count"
+    threshold               = 0
+    operator                = "GreaterThan"
+
+    failing_periods {
+      minimum_failing_periods_to_trigger_alert = 1
+      number_of_evaluation_periods             = 1
+    }
+  }
+
+  action {
+    action_groups = [azurerm_monitor_action_group.moderate.id]
+  }
+
+  tags = merge(var.tags, {
+    TelemetryClass = "Noncritical"
+  })
+}
+
+resource "azurerm_monitor_scheduled_query_rules_alert_v2" "os_update_sampled_safe_upgrade_aged" {
+  count    = var.noncritical_log_analytics.enabled && length(var.os_updates_expected_servers) > 0 ? 1 : 0
+  provider = azurerm.noncritical
+
+  name                = "platform-os-update-sampled-safe-upgrade-aged-${var.environment}"
+  resource_group_name = azurerm_resource_group.noncritical_monitoring[0].name
+  location            = azurerm_resource_group.noncritical_monitoring[0].location
+
+  evaluation_frequency      = "PT5M"
+  window_duration           = "PT5M"
+  query_time_range_override = "P2D"
+  scopes                    = [azurerm_log_analytics_workspace.noncritical[0].id]
+  severity                  = 2
+  description               = "Partial diagnostic: the newest fresh sampled APT safe-upgrade resolver observation has an oldest tracked package identity over 8 days old. It does not prove continuous availability, installability, a security fix or an update attempt. Missing, stale, unknown or non-positive samples and alert closure do not prove remediation or complete coverage."
+  enabled                   = true
+  auto_mitigation_enabled   = true
+
+  criteria {
+    query = "${local.os_updates_sampled_safe_age_query}\n| where OverEightDaySignal\n| project TimeGenerated, Server"
 
     dimension {
       name     = "Server"

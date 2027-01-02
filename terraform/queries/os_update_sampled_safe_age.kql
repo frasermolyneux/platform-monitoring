@@ -1,0 +1,120 @@
+let ExpectedServers = datatable(Server:string, SourceId:string) [__OS_UPDATES_EXPECTED_SERVERS_KQL__];
+let RawEvents = materialize(Syslog
+    | where TimeGenerated >= ago(48h)
+    | where Facility == "local0" and ProcessName == "platform-os-updates-age"
+    | extend SourceId=tolower(_ResourceId), Event=parse_json(SyslogMessage)
+    | join kind=inner ExpectedServers on SourceId
+    | extend Sample=Event.sampled_safe_upgrades,
+             ObservedAt=todatetime(Event.observed_at), SampledAt=todatetime(Event.sampled_at),
+             MetadataAt=todatetime(Event.sampled_safe_upgrades.metadata_updated_at),
+             OldestSince=todatetime(Event.sampled_safe_upgrades.oldest_since),
+             Epoch=tostring(Event.epoch), Sequence=tolong(Event.sequence),
+             Status=tostring(Event.sampled_safe_upgrades.status),
+             Selected=tolong(Event.sampled_safe_upgrades.selected_count),
+             Unverified=tolong(Event.sampled_safe_upgrades.unverified_count)
+    | extend IdentityValid=coalesce(Epoch matches regex "^[0-9a-f]{32}$"
+        and gettype(Event.sequence) == "long" and Sequence >= 1, false),
+             TimestampValid=coalesce(isnotnull(ObservedAt) and isnotnull(SampledAt)
+        and ObservedAt >= ago(48h) and SampledAt >= ago(48h)
+        and ObservedAt <= now() + 5m and SampledAt <= now() + 5m
+        and ObservedAt <= TimeGenerated + 5m and SampledAt <= TimeGenerated + 5m
+        and abs(datetime_diff("second", ObservedAt, SampledAt)) <= 300, false)
+    | extend EventAt=iff(TimestampValid, SampledAt, TimeGenerated),
+             EventKey=iff(IdentityValid, strcat(Epoch, ":", Sequence),
+                 strcat("invalid:", hash_sha256(SyslogMessage)))
+    | extend PayloadValid=coalesce(gettype(Event) == "dictionary"
+        and gettype(Sample) == "dictionary"
+        and tostring(Event.schema) == "platform-os-updates-sampled-v0"
+        and tolower(tostring(Event.host)) == Server
+        and tolower(Computer) == Server
+        and gettype(Event.os) == "dictionary"
+        and IdentityValid and TimestampValid
+        and Status in ("partial", "unknown")
+        and ((Status == "unknown"
+              and isnull(Event.sampled_safe_upgrades.selected_count)
+              and isnull(Event.sampled_safe_upgrades.unverified_count)
+              and isnull(Event.sampled_safe_upgrades.oldest_since)
+              and (isnull(Event.sampled_safe_upgrades.metadata_updated_at)
+                   or (gettype(Event.sampled_safe_upgrades.metadata_updated_at) == "datetime"
+                       and isnotnull(MetadataAt))))
+          or (Status == "partial"
+              and tostring(Event.os.id) == "ubuntu"
+              and isnotempty(tostring(Event.os.version_id))
+              and isnotempty(tostring(Event.os.codename))
+              and isnotempty(tostring(Event.os.architecture))
+              and gettype(Event.sampled_safe_upgrades.selected_count) == "long"
+              and Selected >= 0
+              and gettype(Event.sampled_safe_upgrades.unverified_count) == "long"
+              and Unverified >= 0 and Unverified <= Selected
+              and gettype(Event.sampled_safe_upgrades.metadata_updated_at) == "datetime"
+              and isnotnull(MetadataAt) and MetadataAt <= SampledAt
+              and MetadataAt >= SampledAt - 48h
+              and ((isnull(Event.sampled_safe_upgrades.oldest_since) and Selected == Unverified)
+                or (gettype(Event.sampled_safe_upgrades.oldest_since) == "datetime"
+                    and isnotnull(OldestSince) and Selected > Unverified
+                    and OldestSince <= SampledAt)))), false));
+let GroupedEvents = materialize(RawEvents
+    | summarize arg_max(EventAt, *), Variants=make_set(hash_sha256(SyslogMessage), 2)
+        by Server, EventKey);
+let ConflictingEpochs = materialize(GroupedEvents
+    | where IdentityValid and array_length(Variants) > 1
+    | summarize Conflict=count() by Server, Epoch);
+let EventTimeCounts = GroupedEvents | summarize TimeTies=count() by Server, EventAt;
+let Events = materialize(GroupedEvents
+    | join kind=inner EventTimeCounts on Server, EventAt
+    | extend Valid=PayloadValid and array_length(Variants) == 1 and TimeTies == 1);
+let LatestTime = Events | summarize LatestAt=max(EventAt) by Server;
+let Latest = Events
+    | join kind=inner LatestTime on Server
+    | where EventAt == LatestAt
+    | summarize arg_max(Sequence, *), LatestTies=count(), LatestIdentities=countif(IdentityValid)
+        by Server
+    | project Server, LatestAt, LatestTies, LatestIdentities,
+        LatestSampledAt=SampledAt, LatestEpoch=Epoch, LatestSequence=Sequence,
+        LatestIdentityValid=IdentityValid, LatestValid=Valid and LatestTies == 1,
+        LatestStatus=Status, LatestOldestSince=OldestSince,
+        LatestSelected=Selected, LatestUnverified=Unverified;
+let MaxSequences = Events
+    | where IdentityValid
+    | summarize MaxSequence=max(Sequence) by Server, Epoch;
+let EpochCounts = Events
+    | where IdentityValid
+    | summarize Epochs=make_set(Epoch, 2) by Server
+    | extend EpochCount=array_length(Epochs);
+let BadSequences = materialize(RawEvents
+    | where IdentityValid and TimestampValid
+    | project Server, Epoch, EarlierAt=SampledAt, EarlierSequence=Sequence
+    | join kind=inner (RawEvents
+        | where IdentityValid and TimestampValid
+        | project Server, Epoch, LaterAt=SampledAt, LaterSequence=Sequence) on Server, Epoch
+    | where EarlierAt < LaterAt and EarlierSequence >= LaterSequence
+    | summarize BadSequence=count() by Server, Epoch);
+ExpectedServers
+| join kind=leftouter Latest on Server
+| join kind=leftouter EpochCounts on Server
+| join kind=leftouter (MaxSequences | project Server, LatestEpoch=Epoch, MaxSequence)
+    on Server, LatestEpoch
+| join kind=leftouter (BadSequences | project Server, LatestEpoch=Epoch, LatestBadSequence=BadSequence)
+    on Server, LatestEpoch
+| join kind=leftouter (ConflictingEpochs | project Server, LatestEpoch=Epoch, LatestConflict=Conflict)
+    on Server, LatestEpoch
+| extend Ordered=coalesce(EpochCount == 1 and LatestIdentityValid and LatestSequence == MaxSequence
+        and isnull(LatestBadSequence) and isnull(LatestConflict), false),
+         SampleFresh=coalesce(LatestSampledAt >= ago(30h), false)
+| extend CurrentObservation=case(isnull(LatestAt), "Missing",
+        not(LatestValid) or not(Ordered), "Unknown or conflicting",
+        not(SampleFresh), "Stale",
+        LatestStatus == "unknown", "Unknown",
+        LatestStatus == "partial", "Partial",
+        "Unknown")
+| extend OverEightDaySignal=coalesce(CurrentObservation == "Partial"
+        and isnotnull(LatestOldestSince)
+        and LatestOldestSince < LatestSampledAt - 8d, false),
+         CandidateAgeDays=iff(CurrentObservation == "Partial" and isnotnull(LatestOldestSince),
+            round(todouble(datetime_diff("second", LatestSampledAt, LatestOldestSince)) / 86400.0, 1),
+            real(null))
+| project TimeGenerated=now(), Server, CurrentObservation, OverEightDaySignal,
+          LatestSampledAt, SampleAgeHours=datetime_diff("minute", now(), LatestSampledAt) / 60.0,
+          OldestSince=iff(CurrentObservation == "Partial", LatestOldestSince, datetime(null)),
+          CandidateAgeDays, SelectedCount=iff(CurrentObservation == "Partial", LatestSelected, long(null)),
+          UnverifiedCount=iff(CurrentObservation == "Partial", LatestUnverified, long(null))
